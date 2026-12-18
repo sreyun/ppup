@@ -1,0 +1,15 @@
+{
+  "name": "ppup",
+  "version": "0.1.0",
+  "private": true,
+  "description": "星光秘境:上海小学 1-5 年级闯关学习网页游戏(一期 MVP)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check": "node scripts/check-syntax.mjs",
+    "verify": "node scripts/check-syntax.mjs && node --test tests/*.test.mjs"
+  }
+}

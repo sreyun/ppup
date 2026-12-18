@@ -1,0 +1,485 @@
+// 学习与战斗引擎:掌握度、选题、调难、伤害、奖励、错题回访、商城。
+// 全部是对存档对象的纯逻辑操作,不碰界面和浏览器接口,可在 Node 中单元测试。
+// 数值来自策划案,标注“建议值”的待上线后按数据校准。
+import { gradeContent, isGenerated } from './content/index.js';
+import { generateQuestion } from './content/mathgen.js';
+import { randInt, shuffle, clamp, dayKey, DAY, HOUR, newSeed } from './util.js';
+
+export const SAVE_VERSION = 1;
+
+// ---------------- 职业 ----------------
+export const CLASSES = {
+  sword: {
+    id: 'sword',
+    name: '星剑士',
+    hero: '红缨',
+    style: '稳扎稳打,喜欢连对',
+    passive: '连击:每连对一题伤害 +10%,最高 +50%;答错时连击减半而不清零',
+    skill: { id: 'chase', name: '追光斩', cost: 50, desc: '下一题答对,连击层数直接 +2' },
+  },
+  shield: {
+    id: 'shield',
+    name: '盾卫骑士',
+    hero: '石磊',
+    style: '刚入门、容易紧张',
+    passive: '护盾:开局自带 1 层护盾,抵消一次掉血;每连对 5 题回 1 层',
+    skill: { id: 'guard', name: '坚守', cost: 40, desc: '本题答错也不掉血(但要听完讲解)' },
+  },
+  medic: {
+    id: 'medic',
+    name: '灵药师',
+    hero: '苏叶',
+    style: '细心,愿意订正',
+    passive: '订正:提示后答对仍造成 80% 伤害(其他职业 50%);赶走逃跑的怪时回血',
+    skill: { id: 'review', name: '复盘', cost: 40, desc: '回复 1 颗心' },
+  },
+};
+
+// ---------------- 存档 ----------------
+export function createSave({ grade, nickname, classId, favorite, pinHash, now }) {
+  return {
+    version: SAVE_VERSION,
+    createdAt: now,
+    parent: { pinHash, consentAt: now },
+    settings: { sessionMinutes: grade <= 2 ? 15 : 25, dailyMinutes: grade <= 2 ? 30 : 45, windowStart: 7, windowEnd: 21, voice: true, voiceChat: true, demoDue: false },
+    profile: { nickname, grade, term: '上', classId },
+    hero: { level: 1, exp: 0 },
+    wallet: { gold: 0, tickets: 0 },
+    ledger: [],
+    daily: null,
+    mastery: {},
+    answered: {},
+    wrongBook: {},
+    stages: {},
+    inventory: [],
+    equipped: { weapon: null, skin: 'default' },
+    companion: { bond: 1, bondPts: 0, usedLines: {}, memory: { favorite: favorite || '', facts: [], lastSummary: null }, album: [], tips: [] },
+    dialogueLog: [],
+  };
+}
+
+// ---------------- 掌握度 ----------------
+export function masteryState(score) {
+  if (score >= 80) return 'mastered';
+  if (score >= 40) return 'practicing';
+  return 'new';
+}
+
+export const MASTERY_LABEL = { new: '生疏', practicing: '练习中', mastered: '已掌握', solid: '牢固' };
+
+export function getMastery(save, kp) {
+  return save.mastery[kp] || { score: 0, last: 0, solid: false };
+}
+
+// 掌握度规则:一次答对 +8(1-3 星)/+12(4-5 星),提示后答对 +3,两次都错 -6。
+export function masteryDelta({ correct, attemptNo, difficulty }) {
+  if (correct && attemptNo === 1) return difficulty >= 4 ? 12 : 8;
+  if (correct) return 3;
+  return -6;
+}
+
+export function applyMastery(save, kp, outcome, now) {
+  const m = { ...getMastery(save, kp) };
+  const before = m.score;
+  // 已掌握的知识点间隔 7 天后仍一次答对,升为“牢固”
+  if (outcome.correct && outcome.attemptNo === 1 && m.score >= 80 && m.last && now - m.last >= 7 * DAY) m.solid = true;
+  m.score = clamp(m.score + masteryDelta(outcome), 0, 100);
+  if (m.score < 80) m.solid = false;
+  m.last = now;
+  save.mastery[kp] = m;
+  return { before, after: m.score };
+}
+
+// 超过 14 天没练习,每周 -3,最低降到 60(只影响已练到 60 以上的知识点)
+export function decayMastery(save, now) {
+  for (const kp of Object.keys(save.mastery)) {
+    const m = save.mastery[kp];
+    if (!m.last || m.score <= 60) continue;
+    const idle = now - m.last;
+    if (idle <= 14 * DAY) continue;
+    const weeks = Math.floor((idle - 14 * DAY) / (7 * DAY)) + 1;
+    const appliedWeeks = m.decayWeeks || 0;
+    if (weeks > appliedWeeks) {
+      m.score = Math.max(60, m.score - 3 * (weeks - appliedWeeks));
+      m.decayWeeks = weeks;
+    }
+  }
+}
+
+// ---------------- 选题与调难 ----------------
+// 基础难度按掌握度定,再按本关的连对、连错调整(连对 3 题升一星,连错 2 题降一星)。
+export function baseDifficulty(score) {
+  if (score < 40) return 1;
+  if (score < 60) return 2;
+  if (score < 80) return 3;
+  return 4;
+}
+
+export function targetDifficulty(score, offset) {
+  return clamp(baseDifficulty(score) + offset, 1, 5);
+}
+
+export function nextOffset(offset, run) {
+  // run: { streakRight, streakWrong }
+  if (run.streakRight > 0 && run.streakRight % 3 === 0) return clamp(offset + 1, -2, 2);
+  if (run.streakWrong >= 2) return clamp(offset - 1, -2, 2);
+  return offset;
+}
+
+export function isWrongDue(entry, save, now) {
+  if (entry.defeatedAt) return false;
+  return save.settings.demoDue || entry.due <= now;
+}
+
+export function dueWrongs(save, now, grade) {
+  return Object.values(save.wrongBook)
+    .filter((w) => isWrongDue(w, save, now) && (!grade || w.kp.startsWith(`g${grade}.`)))
+    .sort((a, b) => a.due - b.due);
+}
+
+// 一关的题目计划:60% 本关新知识点,25% “练习中”的旧知识点,15% 到期的错题回访。
+export function buildPlan(save, stage, rng, now, length) {
+  const grade = save.profile.grade;
+  const kps = gradeContent(grade).KNOWLEDGE_POINTS.map((k) => k.id);
+  const practicing = kps.filter((k) => !stage.kps.includes(k) && save.mastery[k] && masteryState(save.mastery[k].score) === 'practicing');
+  const wrongs = dueWrongs(save, now, grade);
+  const nReview = practicing.length ? Math.round(length * 0.25) : 0;
+  const nWrong = Math.min(wrongs.length, Math.round(length * 0.15));
+  const nNew = length - nReview - nWrong;
+  const slots = [];
+  for (let i = 0; i < nNew; i++) slots.push({ source: 'new', kp: stage.kps[i % stage.kps.length] });
+  for (let i = 0; i < nReview; i++) slots.push({ source: 'review', kp: practicing[randInt(rng, 0, practicing.length - 1)] });
+  for (let i = 0; i < nWrong; i++) slots.push({ source: 'wrong', kp: wrongs[i].kp, wrongKey: wrongs[i].key });
+  // 前两题固定为本关新内容,便于导师开场讲解;其余打乱
+  const head = slots.slice(0, 2);
+  return head.concat(shuffle(rng, slots.slice(2)));
+}
+
+// 把手写选择题的选项打乱,并同步调整错因标注的下标
+export function prepareQuestion(q, rng) {
+  if (q.type !== 'choice' || q.generated) return { ...q };
+  const order = shuffle(
+    rng,
+    q.options.map((_, i) => i),
+  );
+  const mis = {};
+  order.forEach((orig, idx) => {
+    if (q.mis && q.mis[orig]) mis[idx] = q.mis[orig];
+  });
+  return { ...q, options: order.map((i) => q.options[i]), answer: order.indexOf(q.answer), mis };
+}
+
+// 从题库里取一道题:同知识点、难度最接近,避开本关已出和 24 小时内答过的题。
+export function pickQuestion(save, kp, difficulty, usedIds, rng, now, avoidId) {
+  const grade = save.profile.grade;
+  if (isGenerated(kp)) {
+    for (let i = 0; i < 20; i++) {
+      const seed = newSeedFrom(rng);
+      const qq = generateQuestion(kp, difficulty, seed, grade);
+      if (!usedIds.has(qq.stem) && qq.id !== avoidId) return qq;
+    }
+    return generateQuestion(kp, difficulty, newSeedFrom(rng), grade);
+  }
+  const pool = gradeContent(grade).QUESTIONS.filter((x) => x.kp === kp && x.id !== avoidId);
+  const fresh = pool.filter((x) => !usedIds.has(x.id) && !(save.answered[x.id] && now - save.answered[x.id] < 24 * HOUR));
+  const notUsed = pool.filter((x) => !usedIds.has(x.id));
+  const cand = fresh.length ? fresh : notUsed.length ? notUsed : pool;
+  const sorted = cand
+    .map((x) => ({ x, gap: Math.abs(x.difficulty - difficulty), r: rng() }))
+    .sort((a, b) => a.gap - b.gap || a.r - b.r);
+  return prepareQuestion(sorted[0].x, rng);
+}
+
+function newSeedFrom(rng) {
+  return Math.floor(rng() * 2147483646) + 1;
+}
+
+// 重现错题本里记录的那道题(生成题按种子重现;手写题按编号)
+export function questionById(save, id, rng) {
+  if (id.startsWith('gen:')) {
+    const [, kp, d, seed] = id.split(':');
+    return generateQuestion(kp, Number(d), Number(seed), save.profile.grade);
+  }
+  const found = gradeContent(save.profile.grade).QUESTIONS.find((x) => x.id === id);
+  return found ? prepareQuestion(found, rng) : null;
+}
+
+// 判定作答
+export function checkAnswer(q, given) {
+  if (q.type === 'choice') return Number(given) === q.answer;
+  return normalizeNumber(given) === normalizeNumber(q.answer);
+}
+
+function normalizeNumber(s) {
+  const n = Number(String(s).trim());
+  return Number.isFinite(n) ? String(Math.round(n * 10000) / 10000) : String(s).trim();
+}
+
+// 选错时对应的错因,供导师一级提示使用
+export function misconceptionFor(q, given) {
+  if (q.type === 'choice') return (q.mis && q.mis[Number(given)]) || null;
+  return (q.misByValue && q.misByValue[normalizeNumber(given)]) || null;
+}
+
+// ---------------- 战斗 ----------------
+export const MONSTER_HP = { normal: 20, boss: 90 };
+export const BASE_HEARTS = 4;
+
+export function weaponBonus(save) {
+  const w = save.equipped.weapon && ITEMS.find((i) => i.id === save.equipped.weapon);
+  return w ? w.atk : 0;
+}
+
+export function heroAttack(save) {
+  return 10 + Math.floor((save.hero.level - 1) / 2) + weaponBonus(save);
+}
+
+// 伤害 = 攻击 × 职业倍率 × 难度系数;提示后答对按职业给 50% 或 80%
+export function calcDamage(save, { attemptNo, difficulty, combo }) {
+  const cls = save.profile.classId;
+  let mult = 1 + 0.1 * (difficulty - 1);
+  if (cls === 'sword') mult *= 1 + Math.min(0.5, 0.1 * combo);
+  if (attemptNo > 1) mult *= cls === 'medic' ? 0.8 : 0.5;
+  return Math.max(1, Math.round(heroAttack(save) * mult));
+}
+
+// 星级:通关 1 星;一次答对率 ≥ 80% 得 2 星;再满足“没用求助技能”或“打败了 Boss”得 3 星
+export function calcStars({ cleared, firstTryRate, usedHelp, isBoss }) {
+  if (!cleared) return 0;
+  let s = 1;
+  if (firstTryRate >= 0.8) s = 2;
+  if (s === 2 && (!usedHelp || isBoss)) s = 3;
+  return s;
+}
+
+// ---------------- 经济 ----------------
+export const DAILY_GOLD_CAP = 600;
+
+export function ensureDaily(save, now) {
+  const day = dayKey(now);
+  if (save.daily && save.daily.day === day) return save.daily;
+  save.daily = {
+    day,
+    goldEarned: 0,
+    minutes: 0,
+    correct: 0,
+    stagesCleared: 0,
+    defeated: 0,
+    threeStars: 0,
+    voiceAnswers: 0,
+    maxCombo: 0,
+    goals: makeGoals(save, now),
+    goalRewarded: [],
+    chosenGoal: null,
+  };
+  return save.daily;
+}
+
+// 今日三个小目标:系统给两个,孩子自己选一个
+export const CHOOSABLE_GOALS = [
+  { id: 'correct15', text: '答对 15 道题', stat: 'correct', target: 15 },
+  { id: 'star3', text: '拿到一个三星', stat: 'threeStars', target: 1 },
+  { id: 'voice1', text: '用语音答对一道题', stat: 'voiceAnswers', target: 1 },
+  { id: 'combo5', text: '连续答对 5 题', stat: 'maxCombo', target: 5 },
+];
+
+function makeGoals(save, now) {
+  const goals = [{ id: 'stages2', text: '通关 2 个关卡', stat: 'stagesCleared', target: 2 }];
+  if (dueWrongs(save, now, save.profile.grade).length) goals.push({ id: 'defeat1', text: '赶走 1 只逃跑的怪', stat: 'defeated', target: 1 });
+  else goals.push({ id: 'correct10', text: '答对 10 道题', stat: 'correct', target: 10 });
+  return goals;
+}
+
+export function chooseGoal(save, goalId) {
+  const g = CHOOSABLE_GOALS.find((x) => x.id === goalId);
+  if (!g || save.daily.chosenGoal) return false;
+  save.daily.chosenGoal = goalId;
+  save.daily.goals.push({ ...g, chosen: true });
+  return true;
+}
+
+export function goalProgress(save, goal) {
+  return Math.min(goal.target, save.daily[goal.stat] || 0);
+}
+
+// 检查目标完成:每个 40 金币,三个全部完成再得 1 张星愿券
+export function settleGoals(save, now) {
+  const done = [];
+  for (const g of save.daily.goals) {
+    if (save.daily.goalRewarded.includes(g.id)) continue;
+    if (goalProgress(save, g) >= g.target) {
+      save.daily.goalRewarded.push(g.id);
+      addGold(save, 40, `完成目标:${g.text}`, now);
+      done.push(g);
+    }
+  }
+  if (done.length && save.daily.goals.length >= 3 && save.daily.goals.every((g) => save.daily.goalRewarded.includes(g.id))) {
+    addCurrency(save, 'tickets', 1, '今日三个小目标全部完成', now);
+  }
+  return done;
+}
+
+// 加金币:每日上限 600,超过后按 10% 发放。返回实际到账数。
+export function addGold(save, amount, reason, now) {
+  ensureDaily(save, now);
+  const room = Math.max(0, DAILY_GOLD_CAP - save.daily.goldEarned);
+  const full = Math.min(room, amount);
+  const reduced = Math.floor((amount - full) * 0.1);
+  const got = full + reduced;
+  save.daily.goldEarned += got;
+  if (got > 0) addCurrency(save, 'gold', got, reason, now);
+  return got;
+}
+
+// 所有资源变动都写入流水,余额只能通过流水改变
+export function addCurrency(save, cur, delta, reason, now) {
+  if (cur === 'gold' && save.wallet.gold + delta < 0) throw new Error('金币不足');
+  save.wallet[cur] = (save.wallet[cur] || 0) + delta;
+  save.ledger.push({ t: now, cur, delta, reason, balance: save.wallet[cur] });
+  if (save.ledger.length > 500) save.ledger.splice(0, save.ledger.length - 500);
+}
+
+export function goldForAnswer({ attemptNo, difficulty }) {
+  return attemptNo === 1 ? 3 + (difficulty - 1) : 1;
+}
+
+export function expForAnswer({ attemptNo, difficulty }) {
+  const full = 10 + 2 * (difficulty - 1);
+  return attemptNo === 1 ? full : Math.floor(full / 2);
+}
+
+export function expToNext(level) {
+  return 60 + 20 * level;
+}
+
+export const MAX_LEVEL = 50;
+
+export function addExp(save, exp) {
+  let ups = 0;
+  save.hero.exp += exp;
+  while (save.hero.level < MAX_LEVEL && save.hero.exp >= expToNext(save.hero.level)) {
+    save.hero.exp -= expToNext(save.hero.level);
+    save.hero.level += 1;
+    ups += 1;
+  }
+  return ups;
+}
+
+// ---------------- 错题本(逃跑名册) ----------------
+// 错题在第 1、3、7、14 天以变式题回访,连续两次回访答对才算永久击败。
+export const REVIEW_DAYS = [1, 3, 7, 14];
+
+export function addWrong(save, q, cause, now) {
+  const key = q.id;
+  const prev = save.wrongBook[key];
+  save.wrongBook[key] = {
+    key,
+    qid: q.id,
+    kp: q.kp,
+    difficulty: q.difficulty,
+    stem: q.stem,
+    cause: cause || '',
+    step: 0,
+    streak: 0,
+    due: now + REVIEW_DAYS[0] * DAY,
+    added: prev ? prev.added : now,
+    times: prev ? prev.times + 1 : 1,
+    defeatedAt: null,
+  };
+  return save.wrongBook[key];
+}
+
+// 回访结果。返回 'defeated'(永久击败)、'progress'(前进一步)或 'reset'(再练)
+export function reviewWrong(save, key, correct, now) {
+  const w = save.wrongBook[key];
+  if (!w) return null;
+  if (!correct) {
+    w.streak = 0;
+    w.due = now + REVIEW_DAYS[0] * DAY;
+    return 'reset';
+  }
+  w.streak += 1;
+  w.step = Math.min(w.step + 1, REVIEW_DAYS.length - 1);
+  if (w.streak >= 2) {
+    w.defeatedAt = now;
+    return 'defeated';
+  }
+  w.due = now + REVIEW_DAYS[w.step] * DAY;
+  return 'progress';
+}
+
+// 回访用变式题:同知识点、同难度,但不是原题
+export function variantFor(save, entry, rng, now) {
+  return pickQuestion(save, entry.kp, entry.difficulty, new Set(), rng, now, entry.qid);
+}
+
+// ---------------- 商城 ----------------
+export const ITEMS = [
+  { id: 'w_wood', kind: 'weapon', name: '木质练习剑', rarity: '普通', price: 300, atk: 1, desc: '攻击 +1' },
+  { id: 'w_iron', kind: 'weapon', name: '精钢细剑', rarity: '精良', price: 1000, atk: 2, desc: '攻击 +2' },
+  { id: 'w_star', kind: 'weapon', name: '星辉长剑', rarity: '稀有', price: 3000, atk: 3, desc: '攻击 +3' },
+  { id: 's_blue', kind: 'skin', name: '海蓝披风', rarity: '普通', price: 1500, color: '#2f6fd1', desc: '只改变外观' },
+  { id: 's_green', kind: 'skin', name: '森林斗篷', rarity: '普通', price: 1500, color: '#2f9e6e', desc: '只改变外观' },
+  { id: 's_gold', kind: 'skin', name: '晨曦金甲', rarity: '稀有', price: 4000, color: '#c9a227', desc: '只改变外观' },
+  { id: 'h_lamp', kind: 'home', name: '星光小夜灯', rarity: '普通', price: 200, desc: '家园装饰' },
+  { id: 'h_shelf', kind: 'home', name: '图鉴书架', rarity: '普通', price: 600, desc: '家园装饰' },
+];
+
+export function buyItem(save, itemId, now) {
+  const item = ITEMS.find((i) => i.id === itemId);
+  if (!item) throw new Error('没有这件商品');
+  if (save.inventory.some((x) => x.itemId === itemId && !x.returned)) throw new Error('已经拥有了');
+  if (save.wallet.gold < item.price) throw new Error('金币不足');
+  addCurrency(save, 'gold', -item.price, `购买:${item.name}`, now);
+  const inst = { instanceId: `${itemId}-${now}`, itemId, boughtAt: now, used: false, returned: false };
+  save.inventory.push(inst);
+  return inst;
+}
+
+// 购买后 24 小时内、没有使用过的商品可以原价退回
+export function canReturn(inst, now) {
+  return !inst.returned && !inst.used && now - inst.boughtAt < 24 * HOUR;
+}
+
+export function returnItem(save, instanceId, now) {
+  const inst = save.inventory.find((x) => x.instanceId === instanceId);
+  if (!inst || !canReturn(inst, now)) throw new Error('这件商品不能退回');
+  const item = ITEMS.find((i) => i.id === inst.itemId);
+  inst.returned = true;
+  addCurrency(save, 'gold', item.price, `退回:${item.name}`, now);
+}
+
+export function equipItem(save, instanceId) {
+  const inst = save.inventory.find((x) => x.instanceId === instanceId && !x.returned);
+  if (!inst) throw new Error('没有这件物品');
+  const item = ITEMS.find((i) => i.id === inst.itemId);
+  inst.used = true;
+  if (item.kind === 'weapon') save.equipped.weapon = item.id;
+  if (item.kind === 'skin') save.equipped.skin = item.id;
+  return item;
+}
+
+// 心愿单进度:还差多少金币、大约再学几天(按每天约 400 金币估算)
+export function wishProgress(save, price) {
+  const lack = Math.max(0, price - save.wallet.gold);
+  return { lack, days: Math.ceil(lack / 400) };
+}
+
+// ---------------- 统计(家长端) ----------------
+export function masteryReport(save) {
+  const grade = save.profile.grade;
+  return gradeContent(grade).KNOWLEDGE_POINTS.map((k) => {
+    const m = getMastery(save, k.id);
+    const st = m.solid ? 'solid' : masteryState(m.score);
+    return { ...k, score: m.score, state: st, label: MASTERY_LABEL[st], last: m.last };
+  });
+}
+
+export function weakestKps(save, n) {
+  return masteryReport(save)
+    .filter((k) => k.last)
+    .sort((a, b) => a.score - b.score)
+    .slice(0, n);
+}
+
+export { newSeed };
