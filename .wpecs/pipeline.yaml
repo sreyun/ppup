@@ -1,0 +1,47 @@
+version: wpecs.io/v1
+name: ppup 开发验证
+spec:
+  stack: custom
+  triggers:
+    push: true
+    branches:
+      - dev/*
+    tag: false
+  stages:
+    - name: 检查
+      jobs:
+        - name: verify
+          type: build
+          runner:
+            prefer: 000001a2515deda67f0c96ae345a
+            prefer_wait: 600
+          image: node:22
+          steps:
+            - name: 语法与引用检查
+              script: |
+                set -eu
+                node --version
+                node scripts/check-syntax.mjs
+            - name: 单元测试
+              script: |
+                set -eu
+                node --test --test-reporter=spec tests/*.test.mjs
+    - name: 打包
+      jobs:
+        - name: site
+          type: build
+          runner:
+            prefer: 000001a2515deda67f0c96ae345a
+            prefer_wait: 600
+          image: node:22
+          steps:
+            - name: 打包静态站点
+              script: |
+                set -eu
+                rm -rf dist && mkdir -p dist
+                cp -r index.html src dist/
+                echo "${COMMIT_SHORT:-local} ${BRANCH:-}" > dist/version.txt
+                ls -R dist | head -50
+          artifacts:
+            - name: ppup-site
+              path: dist
