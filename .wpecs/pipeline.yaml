@@ -35,13 +35,34 @@ spec:
             prefer_wait: 600
           image: node:22
           steps:
-            - name: 打包静态站点
+            - name: 打包静态站点与部署脚本
               script: |
                 set -eu
-                rm -rf dist && mkdir -p dist
-                cp -r index.html src dist/
-                echo "${COMMIT_SHORT:-local} ${BRANCH:-}" > dist/version.txt
-                ls -R dist | head -50
+                rm -rf out && mkdir -p out/site
+                cp -r index.html src out/site/
+                echo "${COMMIT_SHORT:-local} ${BRANCH:-}" > out/site/version.txt
+                cp deploy/deploy-15-ysx.sh out/
+                ls -R out | head -60
           artifacts:
             - name: ppup-site
-              path: dist
+              path: out
+    - name: 部署
+      jobs:
+        - name: deploy-15-ysx
+          type: deploy
+          target: 000001a2518d98f5ab9765deaf6a
+          timeout_min: 15
+          use_artifacts:
+            - ppup-site
+          script: |
+            set -eu
+            find "$ARTIFACT_DIR" -name deploy-15-ysx.sh -exec bash {} +
+          health:
+            type: http
+            target: http://127.0.0.1:19115/index.html
+            retries: 30
+            interval: 2
+          publish:
+            name: ppup
+            port: 19115
+            access: public
