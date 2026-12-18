@@ -58,6 +58,8 @@ services:
     image: $IMG
     container_name: $NAME
     restart: unless-stopped
+    # 用 Docker 默认网桥,不新建网络:本机 Docker 地址池已紧张,新网络可能与 192.168 网段冲突
+    network_mode: bridge
     ports:
       - "127.0.0.1:$PORT:80"
     volumes:

@@ -56,6 +56,8 @@ spec:
             - ppup-site
           script: |
             set -eu
+            ls -R "$ARTIFACT_DIR" | head -20
+            find "$ARTIFACT_DIR" -name deploy-15-ysx.sh | grep -q .
             find "$ARTIFACT_DIR" -name deploy-15-ysx.sh -exec bash {} +
           health:
             type: http
