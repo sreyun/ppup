@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchVoice, matchChoice, matchNumber } from '../src/js/voicematch.js';
+import { speakable, splitSentences } from '../src/js/voice.js';
 import { cnToNumberText, normalizeAnswer } from '../src/js/util.js';
 import * as E from '../src/js/engine.js';
 import { say, chatReply, openingLine, rememberFact, detectMood } from '../src/js/companion.js';
@@ -70,7 +71,7 @@ test('开场:首次见面做自我介绍并说明由程序扮演;之后引用记
   assert.ok(first.text.includes('由程序扮演'));
   s.mastery['g2.poem'] = { score: 30, last: T0 };
   const later = openingLine(s, T0 + 1000);
-  assert.ok(/古诗背诵|熊猫/.test(later.text), later.text);
+  assert.ok(/课内古诗|熊猫/.test(later.text), later.text);
 });
 
 test('闲聊:记住喜好;敏感信息不记;被问是不是真人如实回答;求助类话语提示告诉家长', () => {
@@ -95,4 +96,12 @@ test('情绪判断只看答题行为', () => {
   assert.equal(detectMood({ streakWrong: 0, fastStreak: 3, streakRight: 0 }), 'rapid');
   assert.equal(detectMood({ streakWrong: 0, fastStreak: 0, streakRight: 5 }), 'flow');
   assert.equal(detectMood({ streakWrong: 1, fastStreak: 1, streakRight: 1 }), null);
+});
+
+test('朗读文本:算式符号读成口语,长句按标点拆开', () => {
+  assert.equal(speakable('24 × 3 = ?'), '24 乘 3 等于多少');
+  assert.equal(speakable('(  ) + 13 = 40'), '括号里填什么 加 13 等于 40');
+  assert.equal(speakable('7.2 ÷ 0.8'), '7.2 除以 0.8');
+  const parts = splitSentences('答对啦。你是怎么想到的?我们继续!');
+  assert.deepEqual(parts, ['答对啦。', '你是怎么想到的?', '我们继续!']);
 });

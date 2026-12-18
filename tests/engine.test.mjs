@@ -212,3 +212,34 @@ test('心愿单进度', () => {
   const s = fresh();
   assert.deepEqual(E.wishProgress(s, 1000), { lack: 1000, days: 3 });
 });
+
+test('学习记录:连续天数、按天统计、最近 7 天', () => {
+  const s = fresh();
+  E.recordAnswer(s, { correct: true, attemptNo: 1 }, T0);
+  E.recordAnswer(s, { correct: false, attemptNo: 1 }, T0);
+  E.recordAnswer(s, { correct: true, attemptNo: 2 }, T0);
+  const r = E.dayRecord(s, T0);
+  assert.equal(r.answered, 2);
+  assert.equal(r.firstTry, 1);
+  assert.equal(r.correct, 2);
+  assert.equal(s.streak.days, 1);
+  E.recordAnswer(s, { correct: true, attemptNo: 1 }, T0 + DAY);
+  assert.equal(s.streak.days, 2, '第二天接着学,连续 2 天');
+  E.recordAnswer(s, { correct: true, attemptNo: 1 }, T0 + 4 * DAY);
+  assert.equal(s.streak.days, 1, '中间断了,从 1 重新算');
+  E.addMinutes(s, 12, T0);
+  const week = E.recentDays(s, T0 + DAY, 7);
+  assert.equal(week.length, 7);
+  assert.equal(week[5].minutes, 12);
+});
+
+test('区域进度:星数、通关数、平均掌握度', () => {
+  const s = fresh();
+  const { region } = findStage(2, 'g2-math-1');
+  s.stages['g2-math-1'] = { stars: 3, clears: 1 };
+  s.stages['g2-math-2'] = { stars: 1, clears: 1 };
+  const p = E.regionProgress(s, region);
+  assert.equal(p.stars, 4);
+  assert.equal(p.cleared, 2);
+  assert.equal(p.maxStars, region.stages.length * 3);
+});

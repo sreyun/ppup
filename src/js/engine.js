@@ -465,6 +465,70 @@ export function wishProgress(save, price) {
   return { lack, days: Math.ceil(lack / 400) };
 }
 
+// ---------------- 学习记录(连续天数、按天统计) ----------------
+// 老存档没有这些字段,用到时再补上
+function ensureHistory(save) {
+  if (!save.history) save.history = {};
+  if (!save.streak) save.streak = { days: 0, last: '' };
+  return save.history;
+}
+
+export function dayRecord(save, now) {
+  const h = ensureHistory(save);
+  const d = dayKey(now);
+  if (!h[d]) h[d] = { minutes: 0, answered: 0, firstTry: 0, correct: 0, stages: 0 };
+  // 只保留最近 60 天
+  const keys = Object.keys(h).sort();
+  while (keys.length > 60) delete h[keys.shift()];
+  return h[d];
+}
+
+// 当天第一次有效学习时更新连续天数:昨天学过 +1,否则从 1 开始
+export function touchStreak(save, now) {
+  ensureHistory(save);
+  const today = dayKey(now);
+  const s = save.streak;
+  if (s.last === today) return s.days;
+  const yesterday = dayKey(now - DAY);
+  s.days = s.last === yesterday ? s.days + 1 : 1;
+  s.last = today;
+  return s.days;
+}
+
+export function recordAnswer(save, { correct, attemptNo }, now) {
+  const r = dayRecord(save, now);
+  if (attemptNo === 1) r.answered += 1;
+  if (correct) r.correct += 1;
+  if (correct && attemptNo === 1) r.firstTry += 1;
+  touchStreak(save, now);
+}
+
+export function addMinutes(save, minutes, now) {
+  dayRecord(save, now).minutes += minutes;
+}
+
+// 最近 n 天的记录,从早到晚
+export function recentDays(save, now, n) {
+  ensureHistory(save);
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = dayKey(now - i * DAY);
+    const r = save.history[d] || { minutes: 0, answered: 0, firstTry: 0, correct: 0, stages: 0 };
+    out.push({ day: d, ...r });
+  }
+  return out;
+}
+
+// 区域进度:已得星数 / 满星数,以及区域内知识点的平均掌握度
+export function regionProgress(save, region) {
+  let stars = 0;
+  for (const st of region.stages) stars += (save.stages[st.id] && save.stages[st.id].stars) || 0;
+  const kps = [...new Set(region.stages.flatMap((s) => s.kps))];
+  const avg = kps.length ? Math.round(kps.reduce((a, k) => a + getMastery(save, k).score, 0) / kps.length) : 0;
+  const cleared = region.stages.filter((st) => save.stages[st.id] && save.stages[st.id].stars > 0).length;
+  return { stars, maxStars: region.stages.length * 3, mastery: avg, cleared, total: region.stages.length };
+}
+
 // ---------------- 统计(家长端) ----------------
 export function masteryReport(save) {
   const grade = save.profile.grade;

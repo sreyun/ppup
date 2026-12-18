@@ -377,7 +377,203 @@ function g5Equation(rng, d) {
   };
 }
 
+// ---------- 二年级:认识时间(看钟面) ----------
+const pad = (n) => String(n).padStart(2, '0');
+function g2Time(rng, d) {
+  const h = randInt(rng, 1, 12);
+  const m = d <= 1 ? 0 : d === 2 ? pick(rng, [0, 30]) : d === 3 ? pick(rng, [15, 30, 45]) : randInt(rng, 1, 11) * 5;
+  const right = `${h}:${pad(m)}`;
+  const swapped = m === 0 ? `${h === 12 ? 1 : h + 1}:00` : `${Math.min(12, Math.max(1, Math.round(m / 5)))}:${pad(h * 5 === 60 ? 0 : h * 5)}`;
+  const nextHour = `${h === 12 ? 1 : h + 1}:${pad(m)}`;
+  const minOff = `${h}:${pad((m + 30) % 60)}`;
+  const cands = [
+    { value: swapped, mis: '时针短、分针长,别把两根针看反了' },
+    { value: nextHour, mis: '时针刚过某个数,就是几时多,不能看成下一个数' },
+    { value: minOff, mis: '分针指着几,要乘 5 才是几分' },
+    { value: `${h}:${pad((m + 5) % 60)}`, mis: '数一数分针走过了几个大格' },
+    { value: `${h === 1 ? 12 : h - 1}:${pad(m)}`, mis: '时针刚走过几,就是几时多' },
+  ];
+  return {
+    choiceOnly: true,
+    figure: { type: 'clock', h, m },
+    stem: '钟面上是几时几分?',
+    answer: right,
+    distractors: cands,
+    hints: [
+      '先看短短的时针,它刚走过几?再看长长的分针。',
+      `时针刚走过 ${h},分针指着 ${m === 0 ? 12 : m / 5},${m === 0 ? '是整时' : `就是 ${m} 分(一大格 5 分)`}。`,
+      `所以是 ${h} 时${m === 0 ? '整' : ` ${m} 分`},写作 ${right}。`,
+    ],
+  };
+}
+
+// ---------- 二年级:找规律 ----------
+function g2Pattern(rng, d) {
+  const start = randInt(rng, 1, 20);
+  const step = d <= 2 ? pick(rng, [2, 5, 10]) : d === 3 ? randInt(rng, 3, 9) : randInt(rng, 3, 12);
+  const dec = d >= 4 && rng() < 0.5;
+  const n = 5;
+  const seq = Array.from({ length: n }, (_, i) => (dec ? start + step * (n + 1) - step * i : start + step * i));
+  const hole = d >= 3 ? randInt(rng, 1, n - 1) : n - 1;
+  const ans = seq[hole];
+  const shown = seq.map((v, i) => (i === hole ? '(  )' : v)).join(',');
+  return {
+    stem: `找规律填数:${shown}`,
+    answer: ans,
+    distractors: [
+      { value: ans + step, mis: `相邻两个数每次相差 ${step},再数一数` },
+      { value: ans - 1 > 0 ? ans - 1 : ans + 2, mis: '先算出相邻两个数相差几' },
+      { value: ans + 1, mis: '先算出相邻两个数相差几' },
+    ],
+    hints: [`看看相邻的两个数,后一个比前一个${dec ? '少' : '多'}几?`, `每次都${dec ? '减少' : '增加'} ${step}。`, `所以括号里填 ${ans}。`],
+  };
+}
+
+// ---------- 五年级:多边形的面积 ----------
+function g5Area(rng, d) {
+  const kind = d <= 1 ? 'para' : d === 2 ? 'tri' : d === 3 ? pick(rng, ['para', 'tri']) : 'trap';
+  if (kind === 'para') {
+    const a = randInt(rng, 4, 18);
+    const h = randInt(rng, 3, 12);
+    const ans = a * h;
+    return {
+      figure: { type: 'shape', kind, a: `${a} 厘米`, b: `${h} 厘米` },
+      stem: `平行四边形的底是 ${a} 厘米,高是 ${h} 厘米,面积是多少平方厘米?`,
+      answer: ans,
+      distractors: [
+        { value: ans / 2, mis: '平行四边形面积是底乘高,不用除以 2(除以 2 是三角形)' },
+        { value: (a + h) * 2, mis: '这是在算周长,面积要用底乘高' },
+        { value: a + h, mis: '面积是底乘高,不是相加' },
+      ],
+      hints: ['平行四边形可以剪拼成长方形,面积 = 底 × 高。', `${a} × ${h}`, `${a} × ${h} = ${ans} 平方厘米。`],
+    };
+  }
+  if (kind === 'tri') {
+    const a = randInt(rng, 2, 12) * 2;
+    const h = randInt(rng, 3, 12);
+    const ans = (a * h) / 2;
+    return {
+      figure: { type: 'shape', kind, a: `${a} 米`, b: `${h} 米` },
+      stem: `三角形的底是 ${a} 米,高是 ${h} 米,面积是多少平方米?`,
+      answer: ans,
+      distractors: [
+        { value: a * h, mis: '三角形面积 = 底 × 高 ÷ 2,别忘了除以 2' },
+        { value: a + h, mis: '面积是底乘高再除以 2,不是相加' },
+        { value: ans + h, mis: '再检查一下乘法和除法' },
+      ],
+      hints: ['两个完全一样的三角形能拼成一个平行四边形。', `面积 = 底 × 高 ÷ 2 = ${a} × ${h} ÷ 2`, `${a} × ${h} ÷ 2 = ${ans} 平方米。`],
+    };
+  }
+  const a = randInt(rng, 3, 10);
+  const b = a + randInt(rng, 2, 10);
+  const h = randInt(rng, 1, 6) * 2;
+  const ans = ((a + b) * h) / 2;
+  return {
+    figure: { type: 'shape', kind: 'trap', a: `${a}`, b: `${b}`, c: `${h}` },
+    stem: `梯形的上底是 ${a} 分米,下底是 ${b} 分米,高是 ${h} 分米,面积是多少平方分米?`,
+    answer: ans,
+    distractors: [
+      { value: (a + b) * h, mis: '梯形面积 =(上底 + 下底)× 高 ÷ 2,别忘了除以 2' },
+      { value: a * b, mis: '要先把上底和下底相加,再乘高、除以 2' },
+      { value: a + b + h, mis: '面积要用乘法,不是把三个数相加' },
+    ],
+    hints: ['两个完全一样的梯形能拼成一个平行四边形。', `面积 =(上底 + 下底)× 高 ÷ 2 =(${a} + ${b})× ${h} ÷ 2`, `(${a} + ${b})× ${h} ÷ 2 = ${ans} 平方分米。`],
+  };
+}
+
+// ---------- 五年级:平均数 ----------
+function g5Average(rng, d) {
+  const n = d <= 2 ? 3 : d <= 4 ? 4 : 5;
+  const avg = randInt(rng, 60, d >= 5 ? 82 : 95);
+  const spread = d >= 5 ? 4 : 8;
+  const vals = Array.from({ length: n }, () => avg);
+  for (let i = 0; i < n - 1; i++) {
+    const k = randInt(rng, -spread, spread);
+    vals[i] += k;
+    vals[n - 1] -= k;
+  }
+  const sum = vals.reduce((a, b) => a + b, 0);
+  const who = pick(rng, ['小星', '红缨', '石磊', '苏叶']);
+  if (d >= 5) {
+    const known = vals.slice(0, n - 1);
+    return {
+      stem: `${who}前 ${n - 1} 次测验的成绩是 ${known.join('、')} 分,要使 ${n} 次的平均分达到 ${avg} 分,第 ${n} 次要考多少分?`,
+      answer: vals[n - 1],
+      distractors: [
+        { value: avg, mis: '要先算出 5 次一共需要多少分,再减去已经考的分数' },
+        { value: Math.round(known.reduce((a, b) => a + b, 0) / (n - 1)), mis: '这是前几次的平均分,不是第 5 次要考的分数' },
+        { value: vals[n - 1] + 1, mis: '再检查一下减法' },
+      ],
+      hints: [`平均分 × 次数 = 总分。${n} 次一共要考多少分?`, `${avg} × ${n} = ${avg * n},再减去前 ${n - 1} 次的总分。`, `${avg * n} - ${known.reduce((a, b) => a + b, 0)} = ${vals[n - 1]} 分。`],
+    };
+  }
+  return {
+    stem: `${who} ${n} 次跳绳的成绩是 ${vals.join('、')} 下,平均每次跳多少下?`,
+    answer: avg,
+    distractors: [
+      { value: sum, mis: '这是总数,还要除以次数' },
+      { value: Math.max(...vals), mis: '平均数不是最大的那个数' },
+      { value: Math.round(sum / (n + 1)), mis: `一共有 ${n} 次,要除以 ${n}` },
+    ],
+    hints: ['平均数 = 总数 ÷ 份数。', `先求总数:${vals.join(' + ')} = ${sum},再除以 ${n}。`, `${sum} ÷ ${n} = ${avg} 下。`],
+  };
+}
+
+// ---------- 五年级:小数四则混合运算与简便计算 ----------
+function g5Mixed(rng, d) {
+  if (d <= 2) {
+    const a = randInt(rng, 2, 9) / 10 + randInt(rng, 1, 9);
+    const b = randInt(rng, 2, 9);
+    const c = randInt(rng, 1, 9) / 10;
+    const ans = Math.round((a * b + c) * 100) / 100;
+    return {
+      stem: `${fmtNum(a)} × ${b} + ${fmtNum(c)} = ?`,
+      answer: Number(fmtNum(ans)),
+      distractors: [
+        { value: Number(fmtNum(a * (b + c))), mis: '先算乘法,再算加法' },
+        { value: Number(fmtNum(a * b)), mis: `最后还要加上 ${fmtNum(c)}` },
+        { value: Number(fmtNum(ans + 1)), mis: '再检查一下乘法' },
+      ],
+      hints: ['有乘法又有加法时,先算乘法。', `${fmtNum(a)} × ${b} = ${fmtNum(a * b)}`, `${fmtNum(a * b)} + ${fmtNum(c)} = ${fmtNum(ans)}。`],
+    };
+  }
+  if (d <= 4) {
+    const a = randInt(rng, 11, 49) / 10;
+    const k = pick(rng, [[0.25, 4], [1.25, 8], [0.5, 2]]);
+    const ans = Math.round(a * k[0] * k[1] * 100) / 100;
+    return {
+      stem: `用简便方法计算:${fmtNum(k[0])} × ${fmtNum(a)} × ${k[1]} = ?`,
+      answer: Number(fmtNum(ans)),
+      distractors: [
+        { value: Number(fmtNum(ans * 10)), mis: '小数点位置再看看' },
+        { value: Number(fmtNum(a + k[0] * k[1])), mis: `${fmtNum(k[0])} × ${k[1]} 先凑成 1,再乘 ${fmtNum(a)}` },
+        { value: Number(fmtNum(ans + 0.1)), mis: '再算一遍' },
+      ],
+      hints: ['乘法交换律:可以先把能凑成整数的两个数相乘。', `${fmtNum(k[0])} × ${k[1]} = ${fmtNum(k[0] * k[1])}`, `${fmtNum(k[0] * k[1])} × ${fmtNum(a)} = ${fmtNum(ans)}。`],
+    };
+  }
+  const a = randInt(rng, 12, 39) / 10;
+  const b = randInt(rng, 11, 99) / 10;
+  const c = 10 - b;
+  const ans = Math.round(a * 10 * 100) / 100;
+  return {
+    stem: `用简便方法计算:${fmtNum(a)} × ${fmtNum(b)} + ${fmtNum(a)} × ${fmtNum(c)} = ?`,
+    answer: Number(fmtNum(ans)),
+    distractors: [
+      { value: Number(fmtNum(a * 2)), mis: `${fmtNum(b)} + ${fmtNum(c)} 是 10,不是 2` },
+      { value: Number(fmtNum(ans / 10)), mis: '小数点位置再看看' },
+      { value: Number(fmtNum(ans + a)), mis: '用乘法分配律,先把两个因数相加' },
+    ],
+    hints: ['两个乘法都有相同的因数,可以用乘法分配律。', `${fmtNum(a)} ×(${fmtNum(b)} + ${fmtNum(c)})= ${fmtNum(a)} × 10`, `= ${fmtNum(ans)}。`],
+  };
+}
+
 export const GENERATORS = {
+  'g2.math.time': g2Time,
+  'g2.math.pattern': g2Pattern,
+  'g5.math.area': g5Area,
+  'g5.math.average': g5Average,
+  'g5.math.mixed': g5Mixed,
   'g2.math.addsub': g2AddSub,
   'g2.math.times': g2Times,
   'g2.math.length': g2Length,
@@ -395,6 +591,7 @@ export function generateQuestion(kp, difficulty, seed, grade) {
   const raw = gen(rng, difficulty);
   const id = `gen:${kp}:${difficulty}:${seed}`;
   const base = { id, kp, difficulty, stem: raw.stem, hints: raw.hints, generated: true, seed };
+  if (raw.figure) base.figure = raw.figure;
   const useInput = grade >= 3 && difficulty >= 2 && !raw.choiceOnly && typeof raw.answer === 'number';
   if (useInput) {
     const mis = {};
@@ -411,6 +608,7 @@ export function generateQuestion(kp, difficulty, seed, grade) {
       wrong.push({ text: t, mis: dd.mis });
     }
   }
+  wrong.splice(3);
   // 干扰项不足 3 个时补齐
   let k = 2;
   while (wrong.length < 3 && typeof raw.answer === 'number') {

@@ -38,6 +38,11 @@ export function polyQ(id, kp, d, ch, word, right, wrongs, why) {
   };
 }
 
+// 阅读理解:短文与题目一起显示、一起朗读
+export function readQ(id, kp, d, passage, stem, options, answer, hints, extra = {}) {
+  return { id, kp, difficulty: d, type: 'choice', passage, stem, options, answer, hints, mis: extra.mis || {}, read: `${passage} ${stem}`, ...extra };
+}
+
 // 英语题:speak 为需要用英语朗读的内容
 export function enQ(id, kp, d, stem, options, answer, hints, speak) {
   return { id, kp, difficulty: d, type: 'choice', stem, options, answer, hints, mis: {}, lang: 'en', speak };
