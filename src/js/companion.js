@@ -17,7 +17,7 @@ export const CHARACTERS = {
 const LINES = {
   tutor: {
     greet_first: [
-      ['你好呀,{name}。我是墨老师,星光大陆里的一个角色,由程序来扮演。以后我陪你一起闯关,有不懂的随时问我。', 'happy'],
+      ['你好呀,{name}。我是墨老师,星光大陆里的一个角色,由程序扮演。以后我陪你一起闯关,有不懂的随时问我。', 'happy'],
     ],
     greet_memory: [
       ['{name},又见面啦。上次你练了“{kp}”,今天要不要把它练得更熟一点?', 'happy'],
