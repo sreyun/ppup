@@ -36,7 +36,10 @@ src/js/art.js           占位立绘与怪物
 src/js/content/         年级内容:知识点、题目、章节;mathgen.js 为数学出题器
 tests/                  单元测试(node --test,无第三方依赖)
 scripts/check-syntax.mjs 语法与引用检查
-docs/开发验证流水线.md   212 上的流水线定义
+Dockerfile              nginx 静态站点镜像
+deploy/nginx.conf       站点的 nginx 配置
+.wpecs/pipeline.yaml    212 上“ppup 开发验证”流水线的编排
+docs/开发验证流水线.md   流水线说明与维护注意事项
 ```
 
 ## 开发规则
@@ -45,4 +48,6 @@ docs/开发验证流水线.md   212 上的流水线定义
 
 ## 如何查看
 
-页面使用浏览器原生 ES 模块,需要通过 http 访问(直接双击打开 `index.html` 会被浏览器拦截模块脚本)。由流水线把仓库根目录作为静态站点部署后访问即可。语音识别推荐使用电脑版 Chrome 或 Edge。
+体验地址:**https://ppup.ecs.sreyun.com/**(15-ysx 预发环境,每次推送 `dev/*` 通过检查后自动更新,当前版本见 `/version.txt`)。
+
+页面使用浏览器原生 ES 模块,需要通过 http 访问(直接双击打开 `index.html` 会被浏览器拦截模块脚本)。语音识别推荐使用电脑版 Chrome 或 Edge。

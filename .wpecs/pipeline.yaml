@@ -26,43 +26,40 @@ spec:
               script: |
                 set -eu
                 node --test --test-reporter=spec tests/*.test.mjs
-    - name: 打包
+    - name: 镜像
       jobs:
-        - name: site
-          type: build
+        - name: image
+          type: docker
           runner:
-            prefer: 000001a2515deda67f0c96ae345a
-            prefer_wait: 600
-          image: node:22
-          steps:
-            - name: 打包静态站点与部署脚本
-              script: |
-                set -eu
-                rm -rf out && mkdir -p out/site
-                cp -r index.html src out/site/
-                echo "${COMMIT_SHORT:-local} ${BRANCH:-}" > out/site/version.txt
-                cp deploy/deploy-15-ysx.sh out/
-                ls -R out | head -60
-          artifacts:
-            - name: ppup-site
-              path: out
+            prefer: 000001a260206d60d5f1937641c9
+            prefer_wait: 15
+          timeout_min: 30
+          registry: 000001a25156169bf9a921c2c88a
+          repository: ppup
+          dockerfile: Dockerfile
+          context: .
+          tags:
+            - ${COMMIT_SHORT}
+          build_args:
+            VERSION: ${COMMIT_SHORT}
     - name: 部署
       jobs:
         - name: deploy-15-ysx
           type: deploy
           target: 000001a2518d98f5ab9765deaf6a
+          deploy_dir: /opt/ppup
           timeout_min: 15
-          use_artifacts:
-            - ppup-site
           script: |
             set -eu
-            find "$ARTIFACT_DIR" -name 'ppup-site.tar.gz' -execdir tar xzf {} \;
-            ls -R "$ARTIFACT_DIR" | head -20
-            find "$ARTIFACT_DIR" -name deploy-15-ysx.sh | grep -q .
-            find "$ARTIFACT_DIR" -name deploy-15-ysx.sh -exec bash {} +
+            if [ -f /opt/ci/ppup/docker-compose.yml ]; then
+              echo "清理旧的脚本式部署 /opt/ci/ppup(容器 ppup-web)"
+              docker compose -f /opt/ci/ppup/docker-compose.yml down
+              rm -rf /opt/ci/ppup /opt/ppup-448921
+            fi
+            pl_compose_deploy --app ppup --port 127.0.0.1:19115:80
           health:
             type: http
-            target: http://127.0.0.1:19115/index.html
+            target: http://127.0.0.1:19115/version.txt
             retries: 30
             interval: 2
           publish:
