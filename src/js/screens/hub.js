@@ -1,8 +1,8 @@
-// 主城(闯关地图):左侧“今天”面板(导师问候、三个小目标、今日学习),右侧区域切换与关卡路线。
+// 主城(闯关地图):左侧“今天”面板(英雄展示与换职、导师问候、三个小目标、今日学习),右侧区域主题画卷与关卡路线。
 import { ctx, go, register, now, store, band } from '../ctx.js';
-import { mount, esc, talk, appBar, appBarHandlers, stars, bar } from '../ui.js';
+import { mount, esc, talk, appBar, appBarHandlers, stars, bar, modal, closeModal, toast, skinColor } from '../ui.js';
 import { icon, REGION_ICON } from '../icons.js';
-import { portrait, ring } from '../art.js';
+import { portrait, heroArt, ring, regionScene } from '../art.js';
 import { courseOf, kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import { openingLine } from '../companion.js';
@@ -23,6 +23,65 @@ function stageUnlocked(region, idx) {
 
 function nextStage(region) {
   return region.stages.findIndex((st, i) => stageUnlocked(region, i) && !(ctx.save.stages[st.id] && ctx.save.stages[st.id].stars > 0));
+}
+
+function heroCard(t) {
+  const s = ctx.save;
+  const cls = E.CLASSES[s.profile.classId];
+  const canSwitch = E.canSwitchClass(s, t);
+  const wp = E.ITEMS.find((i) => i.id === s.equipped.weapon);
+  const atk = E.attackPower(s);
+  return `<section class="panel hero-showcase">
+    <div class="hero-show-art">${heroArt(s.profile.classId, { skinColor: skinColor() })}</div>
+    <div class="hero-show-info">
+      <div class="hero-show-top">
+        <b>${esc(cls.hero)} · ${esc(cls.name)}</b>
+        <span class="tag accent">Lv.${s.hero.level}</span>
+      </div>
+      <div class="muted small">攻击力 ${atk}${wp ? ` · ${esc(wp.name)}` : ''}</div>
+      <div class="hero-show-skill">${icon('sparkle', { size: 13 })}<span>招牌:${esc(cls.skill.name)}</span></div>
+      <button class="btn ghost sm hero-switch-btn" data-act="switchcls" title="${canSwitch ? '今天可免费换一次职业' : '今天已换过职业,明天可再换'}">${icon('refresh', { size: 14 })}${canSwitch ? '每日免费换职业' : '今日已换职业'}</button>
+    </div>
+  </section>`;
+}
+
+function openClassSwitchModal() {
+  const s = ctx.save;
+  const t = now();
+  const canSwitch = E.canSwitchClass(s, t);
+  const cards = Object.values(E.CLASSES)
+    .map((c) => {
+      const cur = c.id === s.profile.classId;
+      return `<button class="class-card ${cur ? 'on' : ''}" data-act="pickcls" data-c="${c.id}" ${cur || !canSwitch ? 'disabled' : ''}>
+        <div class="face-lg">${portrait(c.id, 'proud')}</div>
+        <b>${c.name}${cur ? ' (当前)' : ''}</b>
+        <span class="muted small">${c.hero} · 适合${c.style}</span>
+        <div class="class-rule"><span class="tag">被动</span>${esc(c.passive)}</div>
+        <div class="class-rule"><span class="tag accent">招牌</span>${c.skill.name}:${esc(c.skill.desc)}</div>
+      </button>`;
+    })
+    .join('');
+  modal(
+    `<h3>切换职业</h3>
+     <p class="muted small">${canSwitch ? '三种职业一样强,只改变战斗方式。今天可以免费切换一次。' : '今天已经切换过职业啦,明天可以再免费切换。'}</p>
+     <div class="class-grid">${cards}</div>
+     <div class="btns end"><button class="btn ghost" data-act="close">关闭</button></div>`,
+    {
+      pickcls: (el) => {
+        try {
+          if (E.switchClass(s, el.dataset.c, now())) {
+            store();
+            closeModal();
+            toast(`已切换为${E.CLASSES[el.dataset.c].name}!`, 'ok');
+            render();
+          }
+        } catch (e) {
+          toast(e.message, 'warn');
+        }
+      },
+    },
+    { wide: true },
+  );
 }
 
 function goalsPanel() {
@@ -68,11 +127,32 @@ function todayPanel() {
 function regionTabs(content, active) {
   return content.REGIONS.map((r) => {
     const p = E.regionProgress(ctx.save, r);
-    return `<button class="region-tab ${r.id === active.id ? 'on' : ''}" style="--rc:${r.color}" data-act="region" data-r="${r.id}" role="tab" aria-selected="${r.id === active.id}">
+    const doneAll = p.cleared === p.total && p.total > 0;
+    return `<button class="region-tab ${r.id === active.id ? 'on' : ''} ${doneAll ? 'all-clear' : ''}" style="--rc:${r.color}" data-act="region" data-r="${r.id}" role="tab" aria-selected="${r.id === active.id}">
       <span class="rt-ico">${icon(REGION_ICON[r.id] || 'map', { size: 20 })}</span>
       <span class="rt-txt"><b>${esc(r.name)}</b><span>${esc(r.subject)} · ${p.stars}/${p.maxStars} 星</span></span>
     </button>`;
   }).join('');
+}
+
+function courseSummaryBar(content) {
+  const s = ctx.save;
+  let totalStars = 0;
+  let maxStars = 0;
+  let cleared = 0;
+  let totalStages = 0;
+  for (const r of content.REGIONS) {
+    const p = E.regionProgress(s, r);
+    totalStars += p.stars;
+    maxStars += p.maxStars;
+    cleared += p.cleared;
+    totalStages += p.total;
+  }
+  const pct = maxStars ? Math.round((totalStars / maxStars) * 100) : 0;
+  return `<div class="course-banner">
+    <div class="cb-left"><b>${esc(content.label)}${esc(content.termLabel)} · 星光探索度</b><span class="muted small">已通关 ${cleared}/${totalStages} 关 · 收集 ${totalStars}/${maxStars} 颗星</span></div>
+    <div class="cb-bar">${bar(pct, pct >= 80 ? 'ok' : '')}<b>${pct}%</b></div>
+  </div>`;
 }
 
 function stagePath(region) {
@@ -84,13 +164,14 @@ function stagePath(region) {
       const open = stageUnlocked(region, i);
       const done = rec && rec.stars > 0;
       const kpNames = [...new Set(st.kps)].map((k) => kpName(k)).join('、');
+      const foeTag = st.boss ? `<span class="node-foe boss">${icon('crown', { size: 12 })}Boss · ${esc(st.boss)}</span>` : `<span class="node-foe">${esc((st.monsters || [])[0] || '关卡怪物')}等 ${(st.monsters || []).length} 只</span>`;
       const status = !open ? `${icon('lock', { size: 14 })}完成上一关后解锁` : done ? stars(rec.stars) : i === next ? '<span class="tag accent">推荐下一关</span>' : '<span class="tag">可挑战</span>';
       return `<li class="node ${st.boss ? 'boss' : ''} ${open ? '' : 'locked'} ${done ? 'done' : ''} ${i === next ? 'next' : ''}">
         <span class="node-dot">${st.boss ? icon('crown', { size: 18 }) : done ? icon('check', { size: 16 }) : i + 1}</span>
         <button class="node-card" ${open ? `data-act="stage" data-s="${st.id}"` : 'disabled'}>
           <span class="node-title">${esc(st.name)}</span>
           <span class="node-kp">${esc(kpNames)}</span>
-          <span class="node-status">${status}</span>
+          <span class="node-meta">${foeTag}<span class="node-status">${status}</span></span>
         </button>
       </li>`;
     })
@@ -116,6 +197,7 @@ function render(first = false) {
     `${appBar('hub')}
     <main class="page hub">
       <aside class="hub-side">
+        ${heroCard(t)}
         <section class="panel greet">
           <div class="speaker-row"><div class="face-lg" data-face="tutor">${portrait('tutor', 'happy')}</div><div id="talk" class="talk" aria-live="polite"></div></div>
         </section>
@@ -126,12 +208,17 @@ function render(first = false) {
         <button class="btn ghost block" data-act="finish">${icon('clock', { size: 16 })}今天到这里</button>
       </aside>
       <section class="hub-main">
+        ${courseSummaryBar(content)}
         <div class="region-tabs" role="tablist">${regionTabs(content, region)}</div>
         <div class="region-card" style="--rc:${region.color}">
-          <div class="region-head">
-            <div><div class="eyebrow">${esc(region.subject)}</div><h2>${esc(region.chapter)}</h2>
-              <div class="muted small">已通关 ${p.cleared}/${p.total} 关 · 获得 ${p.stars}/${p.maxStars} 颗星</div></div>
-            <div class="region-ring" title="本章知识点平均掌握度">${ring(p.mastery, { size: 56, color: region.color })}<span class="small muted">掌握度</span></div>
+          <div class="region-hero-banner" data-region="${region.id}">
+            <div class="region-banner-art" aria-hidden="true">${regionScene(region.id)}</div>
+            <div class="region-banner-overlay"></div>
+            <div class="region-head">
+              <div><div class="eyebrow">${esc(region.subject)} · ${esc(region.name)}</div><h2>${esc(region.chapter)}</h2>
+                <div class="region-sub">已通关 ${p.cleared}/${p.total} 关 · 获得 ${p.stars}/${p.maxStars} 颗星</div></div>
+              <div class="region-ring" title="本章知识点平均掌握度">${ring(p.mastery, { size: 58, color: '#ffd34d' })}<span>掌握度</span></div>
+            </div>
           </div>
           <ol class="path">${stagePath(region)}</ol>
         </div>
@@ -143,6 +230,7 @@ function render(first = false) {
         ctx.hubRegion = el.dataset.r;
         render();
       },
+      switchcls: openClassSwitchModal,
       stage: (el) => go('battle', el.dataset.s),
       goal: (el) => {
         E.chooseGoal(s, el.dataset.g);
@@ -160,16 +248,9 @@ function render(first = false) {
     store();
     talk(line);
   } else {
-    const b = document.getElementById('talk');
-    if (b) b.innerHTML = `<div class="bubble tutor"><div class="who">墨老师</div><div class="text">${esc(region.name)}的${esc(region.chapter.replace(/^第.章\s*/, ''))}在等你,选一关开始吧。</div></div>`;
+    const last = [...s.dialogueLog].reverse().find((d) => d.role === 'tutor' || d.role === 'star');
+    talk(last ? { role: last.role, text: last.text, emotion: 'happy' } : openingLine(s, t), { speakIt: false });
   }
 }
 
 register('hub', render);
-
-// 页面刷新后若本机还存着家长登录令牌,账号恢复完成时补上“问墨老师”入口,但不打断开场朗读
-window.addEventListener('ppup-cloud-ready', () => {
-  if (ctx.screen !== 'hub' || !ctx.save || document.querySelector('.modal-mask')) return;
-  if (!ctx.session.greeted) return;
-  render();
-});

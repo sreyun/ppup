@@ -697,18 +697,25 @@ async function playAttack(hit) {
   await sleep(185);
   if (!alive(b)) return;
   if (fx) {
+    const clsId = ctx.save.profile.classId || 'sword';
     const slash = document.createElement('div');
-    slash.className = `slash ${weak ? 'crit' : ''}`;
+    slash.className = `slash ${clsId} ${weak ? 'crit' : ''}`;
     fx.appendChild(slash);
     const burst = document.createElement('div');
-    burst.className = `impact ${weak ? 'crit' : ''}`;
+    burst.className = `impact ${clsId} ${weak ? 'crit' : ''}`;
     fx.appendChild(burst);
-    const n = weak ? 12 : 7;
+    let wave = null;
+    if (weak || hit?.chase) {
+      wave = document.createElement('div');
+      wave.className = `shockwave ${clsId}`;
+      fx.appendChild(wave);
+    }
+    const n = weak ? 14 : 8;
     for (let i = 0; i < n; i++) {
       const sp = document.createElement('i');
-      sp.className = 'hit-spark';
+      sp.className = `hit-spark ${clsId}`;
       const a = (i / n) * Math.PI * 2 + 0.3;
-      const r = 46 + (i % 3) * 18;
+      const r = 46 + (i % 3) * 20;
       sp.style.setProperty('--dx', `${Math.cos(a) * r}px`);
       sp.style.setProperty('--dy', `${Math.sin(a) * r}px`);
       sp.style.animationDelay = `${(i % 4) * 0.02}s`;
@@ -717,8 +724,9 @@ async function playAttack(hit) {
     setTimeout(() => {
       slash.remove();
       burst.remove();
+      if (wave) wave.remove();
       fx.querySelectorAll('.hit-spark').forEach((x) => x.remove());
-    }, 780);
+    }, 820);
   }
   if (arena) {
     arena.classList.remove('shake', 'shake-big');

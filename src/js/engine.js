@@ -35,6 +35,21 @@ export const CLASSES = {
   },
 };
 
+// 每日可免费切换一次职业(策划案约定:职业只改变“怎么赢”,不改变强弱)
+export function canSwitchClass(save, now) {
+  if (!save || !save.profile) return false;
+  return save.profile.lastClassSwitchDay !== dayKey(now);
+}
+
+export function switchClass(save, classId, now) {
+  if (!CLASSES[classId]) throw new Error('未知职业');
+  if (save.profile.classId === classId) return false;
+  if (!canSwitchClass(save, now)) throw new Error('今天已经换过一次职业啦,明天可以再免费换');
+  save.profile.classId = classId;
+  save.profile.lastClassSwitchDay = dayKey(now);
+  return true;
+}
+
 // ---------------- 存档 ----------------
 export function createSave({ grade, term = '上', nickname, classId, favorite, pinHash, now }) {
   return {

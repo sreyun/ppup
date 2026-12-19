@@ -1,8 +1,8 @@
 // 结算:按通关 / 失败 / 撤退 / 回访结果展示星级、奖励、战斗数据、掌握度变化与逃跑的怪
 import { ctx, go, register, now, store } from '../ctx.js';
-import { mount, esc, talk, appBar, appBarHandlers, stars, bar, toast, scriptLine } from '../ui.js';
+import { mount, esc, talk, appBar, appBarHandlers, stars, bar, toast, scriptLine, skinColor } from '../ui.js';
 import { icon } from '../icons.js';
-import { portrait } from '../art.js';
+import { portrait, heroArt } from '../art.js';
 import { say } from '../companion.js';
 import { reviewOutcomeLabel } from '../combat.js';
 
@@ -78,10 +78,16 @@ function render(res, b) {
     : '';
   const goals = res.goals.length ? `<div class="goal-done">${icon('check', { size: 16 })}完成目标:${res.goals.map((g) => esc(g.text)).join('、')}</div>` : '';
   const outcomeAttr = b.review ? `review-${res.reviewOutcome || 'practice'}` : res.cleared ? 'win' : res.retreated ? 'retreat' : res.reason === 'hearts' ? 'lose-hearts' : res.reason === 'all_fled' ? 'lose-fled' : 'timeout';
+  const confetti = copy.kind === 'win'
+    ? `<div class="confetti-layer" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<i class="confetti-dot c${i % 4}" style="left:${6 + i * 6.8}%;animation-delay:${(i % 5) * 0.14}s"></i>`).join('')}</div>`
+    : '';
+  const heroBadge = copy.kind === 'win' ? `<div class="result-hero-art">${heroArt(s.profile.classId, { skinColor: skinColor() })}</div>` : '';
   mount(
     `${appBar('')}
     <main class="page narrow result">
       <section class="result-hero ${copy.kind}" data-outcome="${outcomeAttr}" style="--rc:${b.region.color}">
+        ${confetti}
+        ${heroBadge}
         ${b.review ? '' : `<div class="big-stars">${stars(res.stars)}</div>`}
         <div class="result-icon ${copy.kind}">${icon(copy.icon, { size: 26 })}</div>
         <h1>${esc(title)}</h1><p class="muted result-sub">${esc(sub)}</p>

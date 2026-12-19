@@ -22,7 +22,7 @@ test('全部课程:题目、知识点、关卡编号在全局唯一', () => {
       assert.equal(kpInfo(x.id).course, key);
     }
     for (const r of c.REGIONS) {
-      assert.ok(['math', 'chn', 'eng', 'poem'].includes(r.id), `${key} 的区域 ${r.id}`);
+      assert.ok(['math', 'chn', 'eng', 'poem', 'ext'].includes(r.id), `${key} 的区域 ${r.id}`);
       for (const st of r.stages) {
         assert.ok(!s.has(st.id), `重复关卡 ${st.id}`);
         s.add(st.id);
@@ -127,15 +127,15 @@ test('课程体系:每册都有 2 道综合探究多选题,难度 4-5', () => {
   }
 });
 
-test('课程体系:一至五年级每学年都有上、下学期,每册四个区域齐全', () => {
+test('课程体系:一至五年级每学年都有上、下学期,每册五个区域齐全', () => {
   assert.deepEqual(SUPPORTED_GRADES, [1, 2, 3, 4, 5]);
   for (const g of SUPPORTED_GRADES) assert.deepEqual(termsOf(g), ['上', '下'], `${g} 年级应有两个学期`);
   assert.equal(COURSE_KEYS.length, 10);
   for (const key of COURSE_KEYS) {
     const c = COURSES[key];
-    assert.equal(c.REGIONS.length, 4, `${key} 应有四个区域`);
+    assert.equal(c.REGIONS.length, 5, `${key} 应有五个区域`);
     assert.ok(c.KNOWLEDGE_POINTS.length >= 12, `${key} 知识点偏少`);
-    assert.ok(c.QUESTIONS.length >= 54, `${key} 手写题目偏少:${c.QUESTIONS.length}`);
+    assert.ok(c.QUESTIONS.length >= 100, `${key} 手写题目偏少:${c.QUESTIONS.length}`);
     assert.ok(c.QUESTIONS.some((q) => q.difficulty >= 4), `${key} 缺少思维提升/综合题(d4-5)`);
   }
 });

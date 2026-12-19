@@ -48,4 +48,4 @@ export function icon(name, { size = 20, cls = '', fill = false } = {}) {
 }
 
 // 区域标识图标
-export const REGION_ICON = { math: 'target', chn: 'leaf', eng: 'chat', poem: 'scroll' };
+export const REGION_ICON = { math: 'target', chn: 'leaf', eng: 'chat', poem: 'scroll', ext: 'sparkle' };

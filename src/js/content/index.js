@@ -13,12 +13,49 @@ import * as g5b from './g5b.js';
 import { GENERATORS } from './mathgen.js';
 import { G2_EXT, G5_EXT } from './extends.js';
 import { EXT_ALL_BY_COURSE } from './extends_all.js';
+import { EXPAND_LOW } from './expand_low.js';
+import { EXPAND_MID } from './expand_mid.js';
+import { EXPAND_HIGH } from './expand_high.js';
 import { MULTI_BY_COURSE } from './multi.js';
 
+const EXPAND_BY_COURSE = { ...EXPAND_LOW, ...EXPAND_MID, ...EXPAND_HIGH };
 const CN_GRADE = { 1: '一年级', 2: '二年级', 3: '三年级', 4: '四年级', 5: '五年级' };
 
+// 为每册自动构建第 5 大区域「星光试炼塔 · 综合拓展」(思维跃迁 + 综合探究 + 试炼 Boss)
+function buildExtRegion(key, grade, mod) {
+  const kps = mod.KNOWLEDGE_POINTS || [];
+  const bySub = (sub) => kps.filter((k) => k.subject === sub).map((k) => k.id);
+  const mathKps = bySub('math');
+  const chnKps = bySub('chn');
+  const engKps = bySub('eng');
+  const poemKps = bySub('poem');
+  const s1Kps = [...mathKps.slice(-2), ...chnKps.slice(-2)].filter(Boolean);
+  const s2Kps = [...engKps.slice(-2), ...poemKps.slice(-2), ...chnKps.slice(0, 1)].filter(Boolean);
+  const bossKps = [...mathKps.slice(-2), ...chnKps.slice(-2), ...engKps.slice(-1), ...poemKps.slice(-1)].filter(Boolean);
+  const bossNames = {
+    1: '星光启蒙守塔灵',
+    2: '星轨迷宫机关师',
+    3: '星象智慧领航者',
+    4: '苍穹秘境大祭司',
+    5: '星光秘境终极试炼官',
+  };
+  return {
+    id: 'ext',
+    name: '星光试炼塔',
+    subject: '综合拓展',
+    color: '#7c3aed',
+    chapter: '跨学科思维提升与综合探究试炼',
+    stages: [
+      { id: `${key}-ext-1`, name: '思维跃迁', kps: s1Kps, monsters: ['星尘思考怪', '逻辑迷雾灵', '拓展守门兽'] },
+      { id: `${key}-ext-2`, name: '综合探究', kps: s2Kps, monsters: ['词海探索兽', '诗境幻影灵', '语境变色怪'] },
+      { id: `${key}-ext-boss`, name: '星光试炼 · 塔顶决战', kps: bossKps, boss: bossNames[grade] || '星光试炼之主' },
+    ],
+  };
+}
+
 function course(key, grade, term, mod) {
-  const questions = [...(mod.QUESTIONS || []), ...(EXT_ALL_BY_COURSE[key] || []), ...(MULTI_BY_COURSE[key] || [])];
+  const questions = [...(mod.QUESTIONS || []), ...(EXT_ALL_BY_COURSE[key] || []), ...(EXPAND_BY_COURSE[key] || []), ...(MULTI_BY_COURSE[key] || [])];
+  const regions = [...(mod.REGIONS || []), buildExtRegion(key, grade, mod)];
   return {
     key,
     grade,
@@ -28,6 +65,7 @@ function course(key, grade, term, mod) {
     fullLabel: `${CN_GRADE[grade]}${term === '下' ? '下' : '上'}`,
     band: grade <= 2 ? 'low' : 'high',
     ...mod,
+    REGIONS: regions,
     QUESTIONS: questions,
   };
 }

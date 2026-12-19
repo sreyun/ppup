@@ -294,3 +294,17 @@ test('学科隔离:语文关不会混进数学或英语题', () => {
   const plan = E.buildPlan(s, stage, makeRng(5), T0, 16);
   for (const slot of plan) assert.ok(slot.kp.startsWith('g2.chn.'), `语文关出现了其他学科:${slot.kp}`);
 });
+
+test('每日免费切换职业:每天限换一次,次日可再换', () => {
+  const s = fresh();
+  assert.equal(E.canSwitchClass(s, T0), true);
+  assert.equal(E.switchClass(s, 'sword', T0), false, '切换到当前职业不消耗次数');
+  assert.equal(E.canSwitchClass(s, T0), true);
+  assert.equal(E.switchClass(s, 'shield', T0), true);
+  assert.equal(s.profile.classId, 'shield');
+  assert.equal(E.canSwitchClass(s, T0), false);
+  assert.throws(() => E.switchClass(s, 'medic', T0), /今天已经换过/);
+  assert.equal(E.canSwitchClass(s, T0 + DAY), true, '次日可再次免费切换');
+  assert.equal(E.switchClass(s, 'medic', T0 + DAY), true);
+  assert.equal(s.profile.classId, 'medic');
+});

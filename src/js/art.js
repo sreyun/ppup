@@ -458,11 +458,48 @@ function sceneReview(id) {
   </svg>`;
 }
 
+function sceneExt(id) {
+  const stars = Array.from({ length: 34 }, (_, i) => {
+    const x = 18 + ((i * 113) % 684);
+    const y = 14 + ((i * 67) % 178);
+    const r = i % 6 === 0 ? 2.6 : i % 3 === 0 ? 1.8 : 1.1;
+    return `<circle cx="${x}" cy="${y}" r="${r}" fill="${i % 4 === 0 ? '#ffe082' : '#e8e0ff'}" opacity="${i % 3 ? 0.85 : 0.5}" class="twinkle"/>`;
+  }).join('');
+  return `<svg class="scene" viewBox="0 0 720 340" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky-${id}" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#130f33"/><stop offset=".48" stop-color="#2c1e68"/><stop offset="1" stop-color="#5d3fb8"/></linearGradient>
+      <linearGradient id="aurora-${id}" x1="0" y1="0" x2="1" y2=".4"><stop offset="0" stop-color="#38d9a9" stop-opacity="0"/><stop offset=".35" stop-color="#748ffc" stop-opacity=".35"/><stop offset=".68" stop-color="#da77f2" stop-opacity=".38"/><stop offset="1" stop-color="#ffd43b" stop-opacity="0"/></linearGradient>
+      <linearGradient id="gnd-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d2c7a"/><stop offset="1" stop-color="#1c1442"/></linearGradient>
+      <radialGradient id="orb-${id}" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff4cc"/><stop offset=".35" stop-color="#ffd34d" stop-opacity=".75"/><stop offset=".72" stop-color="#9775fa" stop-opacity=".22"/><stop offset="1" stop-color="#9775fa" stop-opacity="0"/></radialGradient>
+    </defs>
+    <rect width="720" height="340" fill="url(#sky-${id})"/>
+    <path d="M-20 112 C 130 48 270 144 430 84 C 540 42 630 96 740 58 L740 162 C 610 184 510 118 390 154 C 240 198 110 118 -20 168 Z" fill="url(#aurora-${id})"/>
+    ${stars}
+    <g transform="translate(360,118)">
+      <circle r="92" fill="url(#orb-${id})"/>
+      <circle r="68" fill="none" stroke="#ffd34d" stroke-width="1.6" stroke-dasharray="6 9" opacity=".55" class="boss-ring"/>
+      <circle r="46" fill="none" stroke="#b197fc" stroke-width="1.4" stroke-dasharray="3 6" opacity=".6"/>
+      <path d="M0 -24 L6 -7 24 -5 10 6 14 23 0 13 -14 23 -10 6 -24 -5 -6 -7 Z" fill="#ffe066" opacity=".92"/>
+    </g>
+    <g fill="#221754" opacity=".88">
+      <path d="M44 268 L62 152 L96 152 L114 268 Z"/><path d="M56 152 L79 112 L102 152 Z"/><circle cx="79" cy="140" r="6" fill="#ffd34d" opacity=".85"/>
+      <path d="M606 268 L624 146 L658 146 L676 268 Z"/><path d="M618 146 L641 104 L664 146 Z"/><circle cx="641" cy="134" r="6" fill="#74c0fc" opacity=".85"/>
+    </g>
+    <g class="floaty f1" fill="#ffd34d" opacity=".42" font-weight="800" font-size="22">
+      <text x="164" y="130">✦</text><text x="544" y="120">★</text><text x="230" y="200">✧</text><text x="492" y="196">✦</text>
+    </g>
+    <path d="M0 272 C 130 256 260 280 390 268 C 520 256 620 274 720 264 V340 H0Z" fill="url(#gnd-${id})"/>
+    <path d="M0 286 C 130 272 260 294 390 282 C 520 270 620 286 720 278" stroke="#b197fc" stroke-width="2.5" fill="none" opacity=".55"/>
+    <g fill="#ffd34d" opacity=".2"><ellipse cx="180" cy="318" rx="68" ry="8"/><ellipse cx="540" cy="322" rx="76" ry="9"/></g>
+  </svg>`;
+}
+
 export function regionScene(id) {
   if (id === 'math') return sceneMath(id);
   if (id === 'chn') return sceneChn(id);
   if (id === 'eng') return sceneEng(id);
   if (id === 'poem') return scenePoem(id);
+  if (id === 'ext') return sceneExt(id);
   return sceneReview(id);
 }
 
@@ -614,6 +651,10 @@ const MONSTER_THEMES = {
     ['#82ce88', '#408f59', '#f8e27c'],
     ['#b4d76a', '#659435', '#ffe089'],
   ],
+  star: [
+    ['#9775fa', '#5f3dc4', '#ffd34d'],
+    ['#748ffc', '#3b5bdb', '#ffe066'],
+  ],
   default: [
     ['#a48fe4', '#6650b6', '#ffd34d'],
     ['#76adda', '#3d70b6', '#ffe089'],
@@ -630,6 +671,7 @@ function hashName(name) {
 }
 
 function monsterTheme(name) {
+  if (/星尘|星轨|星象|试炼|苍穹|星光|逻辑|迷雾|拓展|幻影/.test(name)) return 'star';
   if (/海盗|船长|鹦鹉|海鸥|水母|螃蟹|章鱼|海妖|海|鱼|鲸/.test(name)) return 'sea';
   if (/藤|树|花|叶|虫|草|木|蝶|蛾/.test(name)) return 'forest';
   if (/卷轴|诗|书|页|墨|词|句|字|文|拼|音|标点|偏旁|部首|阅读|成语|修辞|关联/.test(name)) return 'ink';
@@ -661,7 +703,7 @@ export function monsterSvg(name, { boss = false, hpRatio = 1, phase = 1 } = {}) 
   const slime = !scroll && !ghost && !tentacles && (theme === 'forest' || h % 3 === 1);
   const winged = /蝶|蛾|飞|鹦鹉|海鸥|幽灵|鬼|蝠/.test(name) && !tentacles;
 
-  const glyphPool = theme === 'math' ? ['+', '−', '×', '÷', '=', '?'] : theme === 'ink' ? ['诗', '词', '句', '字', '文'] : theme === 'sea' ? ['A', 'B', 'C', '?', 'abc'] : theme === 'forest' ? ['叶', '芽', '木'] : ['?', '!', '★'];
+  const glyphPool = theme === 'math' ? ['+', '−', '×', '÷', '=', '?'] : theme === 'ink' ? ['诗', '词', '句', '字', '文'] : theme === 'sea' ? ['A', 'B', 'C', '?', 'abc'] : theme === 'forest' ? ['叶', '芽', '木'] : theme === 'star' ? ['★', '✦', '✧', '⚡'] : ['?', '!', '★'];
   const glyphs = [0, 1, 2]
     .map((i) => {
       const x = [-76, 72, 58][i];

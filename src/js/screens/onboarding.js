@@ -202,7 +202,7 @@ function render() {
         </button>`,
       )
       .join('');
-    mount(shell(5, `<div class="card form-card wide"><h1>选择你的职业</h1><p class="lead">职业只改变“怎么赢”,三种职业一样强,选一个你最喜欢的风格出发吧。</p><div class="class-grid">${cards}</div><div class="btns"><button class="btn ghost" data-act="prev">上一步</button></div></div>`), {
+    mount(shell(5, `<div class="card form-card wide"><h1>选择你的职业</h1><p class="lead">职业只改变“怎么赢”,三种职业一样强,每天可以免费换一次。</p><div class="class-grid">${cards}</div><div class="btns"><button class="btn ghost" data-act="prev">上一步</button></div></div>`), {
       prev: () => {
         ob.step = 4;
         render();

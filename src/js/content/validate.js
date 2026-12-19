@@ -6,7 +6,7 @@ import { GENERATORS } from './mathgen.js';
 // 每关目标题量,和 engine.js 里的 STAGE_LENGTH 保持一致
 const STAGE_LENGTH = { low: { normal: 10, boss: 16 }, high: { normal: 12, boss: 20 } };
 
-const SUBJECT_OF_REGION = { 数学: 'math', 语文: 'chn', 英语: 'eng', 古诗词: 'poem' };
+const SUBJECT_OF_REGION = { 数学: 'math', 语文: 'chn', 英语: 'eng', 古诗词: 'poem', 综合拓展: 'ext' };
 const LATIN = /[A-Za-z]/;
 const CN_SUBJECT_WORDS = /(拼音|声调|韵母|声母|偏旁|部首|反义词|近义词|量词|古诗|诗句|下一句|上一句|默写|背诵|成语|修辞|比喻|拟人|夸张|排比|标点|病句|多音字|笔画|文言|关联词|寓言|课文)/;
 const PURE_ARITHMETIC = /^\s*[A-Za-z]*\s*\d+\s*[+\-×÷*/]\s*\d+\s*=\s*\?/;
@@ -166,7 +166,7 @@ export function auditContent({ courses = COURSES, keys = COURSE_KEYS, generators
           if (!info) push(errors, 'stage-kp-missing', `${key}/${st.id}`, `引用了不存在的知识点:${kp}`);
           else {
             if (info.course !== key) push(errors, 'stage-kp-course', `${key}/${st.id}`, `引用了其他课程的知识点:${kp}`);
-            if (regionSubject && info.subject !== regionSubject) {
+            if (regionSubject && regionSubject !== 'ext' && info.subject !== regionSubject) {
               push(errors, 'stage-subject-mismatch', `${key}/${r.id}/${st.id}`, `${r.subject}区域的关卡包含 ${info.subject} 知识点 ${kp}(${info.name})`);
             }
           }
