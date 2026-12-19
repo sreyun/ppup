@@ -137,6 +137,7 @@ const SCENE_ASSETS = {
   eng: 'src/assets/scene-eng.jpg',
   poem: 'src/assets/scene-poem.jpg',
   ext: 'src/assets/scene-ext.jpg',
+  home: 'src/assets/scene-home.jpg',
   review: 'src/assets/scene-ext.jpg',
 };
 
@@ -226,14 +227,73 @@ export function svgPortrait(id, emotion = 'happy', { skinColor } = {}) {
 }
 const CHARACTER_LABEL = { tutor: '墨老师', star: '小星', sword: '星剑士', shield: '盾卫骑士', medic: '灵药师', mage: '星象法师', bard: '诗韵乐师' };
 
-// 战斗用全身英雄立绘:每个职业有独立武器、服装与披风,脚踩地面,面朝右侧怪物
-export function heroArt(classId, { skinColor } = {}) {
+// 战斗与 3D 换装台用全身英雄立绘:实时反映所选皮肤配色(战甲+披风+光环)与手中装备/试用的专属武器!
+export function heroArt(classId, { skinColor, accentColor, weapon } = {}) {
   const L = LOOKS[classId] || LOOKS.sword;
   const outfit = skinColor || L.outfit;
+  const capeColor = skinColor ? shade(skinColor, -14) : L.cape;
+  const trimColor = accentColor || L.accent;
   const id = uidOf('h');
   const dark = shade(outfit, -28);
   const light = shade(outfit, 22);
   const skinD = shade(L.skin, -22);
+
+  function customWeaponMarkup(wp) {
+    const c = wp.color || '#3b5bdb';
+    const fx = wp.fxColor || '#ffd43b';
+    const sh = wp.shape || 'sword';
+    if (sh === 'bamboo') {
+      return `<g class="weapon">
+        <circle cx="174" cy="78" r="24" fill="${fx}" opacity=".2"/>
+        <path d="M138 150 L196 34" stroke="#15803d" stroke-width="8" stroke-linecap="round"/>
+        <path d="M142 146 L194 38" stroke="#4ade80" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M188 42 C202 28 206 44 190 50 Z" fill="#86efac"/>
+        <path d="M130 144 L152 154" stroke="#92400e" stroke-width="5" stroke-linecap="round"/>
+      </g>`;
+    }
+    if (sh === 'compass') {
+      return `<g class="weapon">
+        <circle cx="182" cy="54" r="28" fill="${fx}" opacity=".24"/>
+        <path d="M136 150 L174 72" stroke="${c}" stroke-width="6.5" stroke-linecap="round"/>
+        <circle cx="182" cy="54" r="18" fill="none" stroke="${c}" stroke-width="4.5"/>
+        <circle cx="182" cy="54" r="7" fill="${fx}"/>
+        <path d="M182 32 L182 40 M182 68 L182 76 M160 54 L168 54 M196 54 L204 54" stroke="${fx}" stroke-width="3.2" stroke-linecap="round"/>
+      </g>`;
+    }
+    if (sh === 'staff' || sh === 'prism') {
+      return `<g class="weapon">
+        <circle cx="176" cy="46" r="26" fill="${fx}" opacity=".28"/>
+        <path d="M144 202 L174 52" stroke="${c}" stroke-width="6.5" stroke-linecap="round"/>
+        <polygon points="176,22 192,46 176,70 160,46" fill="${fx}" stroke="#fff" stroke-width="2"/>
+        <circle cx="176" cy="46" r="6" fill="#fff" opacity=".9"/>
+      </g>`;
+    }
+    if (sh === 'brush') {
+      return `<g class="weapon">
+        <circle cx="184" cy="48" r="26" fill="${fx}" opacity=".26"/>
+        <path d="M138 156 L178 62" stroke="#312e81" stroke-width="7" stroke-linecap="round"/>
+        <path d="M174 64 C182 34 202 28 198 52 C192 68 180 70 174 64 Z" fill="#eef2ff" stroke="${c}" stroke-width="2"/>
+        <circle cx="192" cy="42" r="5" fill="${fx}"/>
+      </g>`;
+    }
+    if (sh === 'cosmos' || sh === 'aurora') {
+      return `<g class="weapon">
+        <ellipse cx="176" cy="78" rx="22" ry="56" transform="rotate(26 176 78)" fill="${fx}" opacity=".26"/>
+        <path d="M142 138 L198 20 L206 24 L152 146 Z" fill="${c}" stroke="#fff" stroke-width="1.8"/>
+        <path d="M147 138 L199 28" stroke="${fx}" stroke-width="3.5" opacity=".9"/>
+        <path d="M130 140 L160 152" stroke="${fx}" stroke-width="6.5" stroke-linecap="round"/>
+        <circle cx="196" cy="30" r="5" fill="#fff"/>
+      </g>`;
+    }
+    return `<g class="weapon">
+      <ellipse cx="172" cy="84" rx="16" ry="48" transform="rotate(26 172 84)" fill="${fx}" opacity=".2"/>
+      <path d="M143 136 L196 26 L202 20 L197 48 L151 145 Z" fill="${c}" stroke="${fx}" stroke-width="1.8"/>
+      <path d="M147 138 L195 34" stroke="#ffffff" stroke-width="2.2" opacity=".75"/>
+      <path d="M132 140 L158 150" stroke="${fx}" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="137" cy="146" r="5.5" fill="${fx}" stroke="#fff" stroke-width="1.4"/>
+    </g>`;
+  }
+
   const weaponBy = {
     sword: `<g class="weapon">
         <path d="M143 136 L196 26 L202 20 L197 48 L151 145 Z" fill="url(#${id}bl)" stroke="#8c98ab" stroke-width="1.6"/>
@@ -255,7 +315,19 @@ export function heroArt(classId, { skinColor } = {}) {
         <path d="M165 25 C174 35 180 44 165 59 C150 44 156 35 165 25 Z" fill="url(#${id}orb)" stroke="#2f8f62" stroke-width="2"/>
         <path d="M165 31 L165 54" stroke="#ffffff" stroke-width="1.8" opacity=".8"/>
       </g>`,
+    mage: `<g class="weapon">
+        <path d="M144 202 L170 50" stroke="#4338ca" stroke-width="6" stroke-linecap="round"/>
+        <circle cx="172" cy="44" r="22" fill="rgba(250,204,21,.28)"/>
+        <polygon points="172,22 186,44 172,66 158,44" fill="#fde047" stroke="#fff" stroke-width="2"/>
+      </g>`,
+    bard: `<g class="weapon">
+        <path d="M132 132 L198 76" stroke="#0d9488" stroke-width="7" stroke-linecap="round"/>
+        <path d="M134 130 L196 78" stroke="#99f6e4" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="192" cy="68" r="14" fill="rgba(249,168,212,.28)"/>
+        <path d="M190 60 v16 a4 4 0 1 1 -3 -3 v-13 l10 -3 v12 a4 4 0 1 1 -3 -3" fill="#f472b6"/>
+      </g>`,
   };
+  const chosenWeaponMarkup = weapon ? customWeaponMarkup(weapon) : (weaponBy[classId] || weaponBy.sword);
   const hairFront =
     L.hairStyle === 'ponytail'
       ? `<path d="M74 54 C70 24 90 12 106 14 C124 14 137 28 136 52 C128 40 119 34 110 32 C101 42 88 48 74 54 Z" fill="${L.hair}"/>
@@ -267,21 +339,21 @@ export function heroArt(classId, { skinColor } = {}) {
            ${classId === 'shield' ? `<path d="M72 48 C74 21 90 10 106 12 C124 12 137 26 137 48 L130 50 C126 32 116 24 106 24 C94 24 82 32 78 50 Z" fill="#cfd8e4" stroke="#8c98ab" stroke-width="1.6"/><circle cx="106" cy="24" r="5" fill="#3b5bdb" stroke="#eef3fa" stroke-width="1.5"/>` : ''}`;
   const classExtra =
     classId === 'sword'
-      ? `<path d="M74 112 C42 126 26 162 32 190 C48 178 64 174 80 174 Z" fill="${L.cape}"/><path d="M52 142 C44 158 42 172 44 182" stroke="#8c1e1e" stroke-width="2.5" fill="none" opacity=".6"/>
-         <path d="M72 108 C50 100 40 108 42 122 C50 128 62 126 72 122 Z M124 104 C144 96 156 104 156 118 C148 126 136 126 126 120 Z" fill="#cfd8e4" stroke="#8c98ab" stroke-width="2"/>
+      ? `<path d="M74 112 C42 126 26 162 32 190 C48 178 64 174 80 174 Z" fill="${capeColor}"/><path d="M52 142 C44 158 42 172 44 182" stroke="${shade(capeColor, -30)}" stroke-width="2.5" fill="none" opacity=".6"/>
+         <path d="M72 108 C50 100 40 108 42 122 C50 128 62 126 72 122 Z M124 104 C144 96 156 104 156 118 C148 126 136 126 126 120 Z" fill="${trimColor}" stroke="#8c98ab" stroke-width="2"/>
          <path d="M80 112 C92 106 112 106 122 112 L118 156 C108 162 92 162 84 156 Z" fill="${light}" stroke="#8c98ab" stroke-width="2"/>
          <path d="M101 116 L106 127 101 139 96 127 Z" fill="#e8b33a"/>`
       : classId === 'shield'
-        ? `<path d="M76 114 C44 126 30 158 34 186 C50 176 64 172 80 172 Z" fill="${L.cape}"/>
-           <path d="M68 104 C46 96 34 108 38 124 C50 132 62 128 72 120 Z M126 102 C150 94 162 106 158 122 C146 132 134 128 124 118 Z" fill="#cfd8e4" stroke="#8c98ab" stroke-width="2.2"/>
+        ? `<path d="M76 114 C44 126 30 158 34 186 C50 176 64 172 80 172 Z" fill="${capeColor}"/>
+           <path d="M68 104 C46 96 34 108 38 124 C50 132 62 128 72 120 Z M126 102 C150 94 162 106 158 122 C146 132 134 128 124 118 Z" fill="${trimColor}" stroke="#8c98ab" stroke-width="2.2"/>
            <path d="M82 114 L120 114 L116 158 L101 164 L86 158 Z" fill="${shade(outfit, -16)}"/>
            <path d="M101 122 L104.5 130 113 131.5 107 137.5 108.5 146 101 141.5 93.5 146 95 137.5 89 131.5 97.5 130 Z" fill="#ffd34d"/>`
-        : `<path d="M70 110 C44 128 36 160 42 186 C58 174 70 170 82 170 Z" fill="${L.cape}"/>
+        : `<path d="M70 110 C44 128 36 160 42 186 C58 174 70 170 82 170 Z" fill="${capeColor}"/>
            <path d="M74 108 C90 98 114 98 126 110 L132 160 C120 170 84 170 70 160 Z" fill="${shade(outfit, -6)}"/>
-           <path d="M84 112 L101 132 118 112 L112 106 L101 120 90 106 Z" fill="${L.accent}"/>
-           <path d="M64 110 C50 126 58 150 78 154 L82 146 C68 142 64 128 72 116 Z" fill="${L.cape}"/>
+           <path d="M84 112 L101 132 118 112 L112 106 L101 120 90 106 Z" fill="${trimColor}"/>
+           <path d="M64 110 C50 126 58 150 78 154 L82 146 C68 142 64 128 72 116 Z" fill="${capeColor}"/>
            <path d="M92 132 h18 v10 h-18 z" fill="${shade(outfit, -24)}" opacity=".75"/>
-           <g transform="translate(101,118)"><circle r="6.5" fill="#fff" stroke="#2f8f62" stroke-width="1.6"/><path d="M0 -4 C-4 -8 -3 -12 0 -14 C3 -12 4 -8 0 -4 Z" fill="${L.accent}"/></g>`;
+           <g transform="translate(101,118)"><circle r="6.5" fill="#fff" stroke="${capeColor}" stroke-width="1.6"/><path d="M0 -4 C-4 -8 -3 -12 0 -14 C3 -12 4 -8 0 -4 Z" fill="${trimColor}"/></g>`;
   const hairBack =
     L.hairStyle === 'ponytail'
       ? `<path d="M82 40 C54 22 28 40 34 76 C38 100 24 122 44 142 C50 118 66 104 72 80 C76 66 80 52 82 40 Z" fill="${L.hair}"/><path d="M62 54 C46 70 50 96 42 118" stroke="${shade(L.hair, 34)}" stroke-width="3" fill="none" opacity=".6" stroke-linecap="round"/>`
@@ -325,7 +397,7 @@ export function heroArt(classId, { skinColor } = {}) {
       <path d="M97 80 Q106 88 115 80" stroke="#7c3a2c" stroke-width="2.6" fill="none" stroke-linecap="round"/>
       <path d="M124 112 C136 122 144 132 147 141" stroke="${L.skin}" stroke-width="13" stroke-linecap="round" fill="none"/>
       <circle cx="147" cy="142" r="7.5" fill="${L.skin}"/>
-      ${weaponBy[classId] || weaponBy.sword}
+      ${chosenWeaponMarkup}
     </g>
   </svg>`;
 }
@@ -565,6 +637,25 @@ function sceneExt(id) {
     <path d="M0 286 C 130 272 260 294 390 282 C 520 270 620 286 720 278" stroke="#b197fc" stroke-width="2.5" fill="none" opacity=".55"/>
     <g fill="#ffd34d" opacity=".2"><ellipse cx="180" cy="318" rx="68" ry="8"/><ellipse cx="540" cy="322" rx="76" ry="9"/></g>
   </svg>`;
+}
+
+// 12 款高仿真 3D 立体光影星光小屋陈设插画(用于实景星光小屋摆放与商城预览)
+export function homePropSvg(id) {
+  const map = {
+    h_lamp: `<svg viewBox="0 0 80 80" class="home-prop-svg"><defs><radialGradient id="hlg" cx="50%" cy="38%" r="52%"><stop offset="0%" stop-color="#fff3bf" stop-opacity=".95"/><stop offset="100%" stop-color="#f59f00" stop-opacity="0"/></radialGradient></defs><circle cx="40" cy="34" r="34" fill="url(#hlg)"/><ellipse cx="40" cy="68" rx="16" ry="5" fill="#78350f"/><rect x="37" y="42" width="6" height="25" rx="3" fill="#b45309"/><path d="M22 44 L30 18 L50 18 L58 44 Z" fill="#fef08a" stroke="#d97706" stroke-width="2"/><circle cx="40" cy="31" r="4" fill="#fff"/></svg>`,
+    h_plant: `<svg viewBox="0 0 80 80" class="home-prop-svg"><ellipse cx="40" cy="70" rx="18" ry="5" fill="rgba(0,0,0,.22)"/><path d="M25 46 L55 46 L50 69 L30 69 Z" fill="#d97706" stroke="#92400e" stroke-width="2"/><rect x="22" y="42" width="36" height="7" rx="3" fill="#f59f00"/><path d="M40 44 C32 22 18 24 24 42 Z" fill="#2f9e6e"/><path d="M40 44 C48 22 62 24 56 42 Z" fill="#40c057"/><path d="M40 44 C34 14 46 14 40 44 Z" fill="#69db7c"/></svg>`,
+    h_globe: `<svg viewBox="0 0 80 80" class="home-prop-svg"><ellipse cx="40" cy="70" rx="16" ry="4.5" fill="rgba(0,0,0,.24)"/><path d="M28 69 L52 69 L44 58 L36 58 Z" fill="#b45309"/><path d="M40 12 A24 24 0 0 1 40 58" fill="none" stroke="#d97706" stroke-width="3.5"/><circle cx="40" cy="35" r="20" fill="#228be6" stroke="#bae6fd" stroke-width="1.5"/><path d="M27 30 C32 22 44 24 46 32 C41 37 33 36 27 30 Z M44 40 C50 36 56 42 52 48 C46 50 42 46 44 40 Z" fill="#51cf66"/></svg>`,
+    h_shelf: `<svg viewBox="0 0 80 80" class="home-prop-svg"><rect x="12" y="10" width="56" height="62" rx="5" fill="#78350f" stroke="#451a03" stroke-width="2"/><rect x="17" y="16" width="46" height="22" fill="#451a03"/><rect x="17" y="44" width="46" height="22" fill="#451a03"/><rect x="20" y="20" width="7" height="18" rx="1" fill="#ef4444"/><rect x="28" y="22" width="7" height="16" rx="1" fill="#3b82f6"/><rect x="36" y="18" width="8" height="20" rx="1" fill="#f59e0b"/><rect x="46" y="21" width="7" height="17" rx="1" fill="#10b981"/><rect x="22" y="48" width="8" height="18" rx="1" fill="#8b5cf6"/><rect x="32" y="46" width="7" height="20" rx="1" fill="#ec4899"/><rect x="42" y="50" width="12" height="16" rx="1" fill="#fbbf24"/></svg>`,
+    h_clock: `<svg viewBox="0 0 80 80" class="home-prop-svg"><path d="M20 26 L40 10 L60 26 L56 64 L24 64 Z" fill="#b45309" stroke="#78350f" stroke-width="2.2"/><circle cx="40" cy="40" r="14" fill="#fffbeb" stroke="#f59f00" stroke-width="2.5"/><path d="M40 40 L40 31 M40 40 L47 43" stroke="#1e293b" stroke-width="2.4" stroke-linecap="round"/><path d="M35 64 L35 74 M45 64 L45 72" stroke="#fbbf24" stroke-width="2.2"/><circle cx="35" cy="75" r="3" fill="#f59e0b"/></svg>`,
+    h_tea: `<svg viewBox="0 0 80 80" class="home-prop-svg"><ellipse cx="40" cy="64" rx="28" ry="8" fill="#78350f"/><path d="M22 46 C22 34 46 34 46 46 C46 56 22 56 22 46 Z" fill="#14b8a6" stroke="#0f766e" stroke-width="2"/><path d="M46 42 C53 40 54 50 46 50" fill="none" stroke="#0f766e" stroke-width="2.5"/><path d="M22 44 L14 40" stroke="#14b8a6" stroke-width="3.5" stroke-linecap="round"/><rect x="52" y="48" width="12" height="11" rx="4" fill="#5eead4" stroke="#0f766e" stroke-width="1.5"/></svg>`,
+    h_fish: `<svg viewBox="0 0 80 80" class="home-prop-svg"><rect x="12" y="22" width="56" height="44" rx="10" fill="rgba(56,189,248,.45)" stroke="#bae6fd" stroke-width="2.5"/><path d="M14 54 Q40 48 66 54 L66 64 L14 64 Z" fill="#fbbf24" opacity=".6"/><ellipse cx="36" cy="42" rx="9" ry="5" fill="#fb923c"/><polygon points="27,42 20,37 20,47" fill="#fb923c"/><ellipse cx="52" cy="36" rx="7" ry="4" fill="#f472b6"/><polygon points="59,36 64,32 64,40" fill="#f472b6"/><circle cx="38" cy="29" r="2.2" fill="#fff" opacity=".8"/><circle cx="48" cy="28" r="1.6" fill="#fff" opacity=".8"/></svg>`,
+    h_telescope: `<svg viewBox="0 0 80 80" class="home-prop-svg"><path d="M38 42 L22 72 M38 42 L54 72 M38 42 L38 72" stroke="#64748b" stroke-width="3.2" stroke-linecap="round"/><path d="M18 44 L58 22 L64 32 L24 52 Z" fill="#4f46e5" stroke="#c7d2fe" stroke-width="2"/><circle cx="61" cy="27" r="6" fill="#fde047" opacity=".85"/><circle cx="67" cy="18" r="3" fill="#fff"/></svg>`,
+    h_piano: `<svg viewBox="0 0 80 80" class="home-prop-svg"><rect x="14" y="18" width="52" height="46" rx="5" fill="#7c2d12" stroke="#431407" stroke-width="2"/><rect x="18" y="42" width="44" height="10" rx="2" fill="#fffbeb"/><path d="M24 42 v6 M30 42 v6 M40 42 v6 M46 42 v6 M52 42 v6" stroke="#1e293b" stroke-width="2.8"/><rect x="22" y="64" width="6" height="8" fill="#431407"/><rect x="52" y="64" width="6" height="8" fill="#431407"/></svg>`,
+    h_cat: `<svg viewBox="0 0 80 80" class="home-prop-svg"><ellipse cx="42" cy="64" rx="24" ry="11" fill="#fb923c" stroke="#c2410c" stroke-width="2"/><circle cx="28" cy="48" r="13" fill="#fdba74" stroke="#c2410c" stroke-width="2"/><polygon points="18,40 20,28 28,36" fill="#fb923c"/><polygon points="38,40 36,28 28,36" fill="#fb923c"/><path d="M23 48 Q25 46 27 48 M31 48 Q33 46 35 48" stroke="#431407" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M58 58 C68 50 70 40 62 36" fill="none" stroke="#ea580c" stroke-width="5" stroke-linecap="round"/></svg>`,
+    h_planet: `<svg viewBox="0 0 80 80" class="home-prop-svg"><circle cx="40" cy="40" r="11" fill="#fbbf24" stroke="#fff3bf" stroke-width="2"/><ellipse cx="40" cy="40" rx="26" ry="10" fill="none" stroke="#c4b5fd" stroke-width="1.8" transform="rotate(-18 40 40)"/><ellipse cx="40" cy="40" rx="33" ry="13" fill="none" stroke="#93c5fd" stroke-width="1.5" transform="rotate(14 40 40)"/><circle cx="62" cy="31" r="4.5" fill="#38bdf8"/><circle cx="18" cy="48" r="5" fill="#f472b6"/><circle cx="52" cy="54" r="3.5" fill="#4ade80"/></svg>`,
+    h_tree: `<svg viewBox="0 0 80 80" class="home-prop-svg"><path d="M36 70 L36 44 L44 44 L44 70 Z" fill="#78350f"/><circle cx="40" cy="32" r="22" fill="#16a34a" opacity=".92"/><circle cx="26" cy="38" r="14" fill="#22c55e" opacity=".88"/><circle cx="54" cy="38" r="14" fill="#15803d" opacity=".88"/><circle cx="32" cy="24" r="3" fill="#fef08a"/><circle cx="48" cy="28" r="3" fill="#fef08a"/><circle cx="40" cy="38" r="2.5" fill="#fde047"/><circle cx="24" cy="36" r="2.2" fill="#fef08a"/><circle cx="55" cy="34" r="2.5" fill="#fde047"/></svg>`,
+  };
+  return map[id] || map.h_lamp;
 }
 
 export function sceneBackdrop(id) {

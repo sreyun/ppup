@@ -73,7 +73,7 @@ function frame() {
         <div class="arena-stage">
           <div class="fighter hero-side">
             <div class="unit-tag hero-tag"><span class="unit-mini-face">${portrait(s.profile.classId, 'proud', { skinColor: skinColor(), gender: E.heroGender(s) })}</span><b>${esc(E.heroNameOf(s))}</b><span>${esc(cls.name)}</span></div>
-            <div class="hero-wrap" id="hero" data-face="${s.profile.classId}">${heroArt(s.profile.classId, { skinColor: skinColor() })}</div>
+            <div class="hero-wrap" id="hero" data-face="${s.profile.classId}">${heroArt(s.profile.classId, { skinColor: skinColor(), weapon: E.equippedWeapon(s) })}</div>
             <div class="ground-shadow" aria-hidden="true"></div>
           </div>
           <div class="fighter foe-side" id="foe"></div>
