@@ -157,9 +157,9 @@ export function buildPlan(save, stage, rng, now, length) {
   return head.concat(shuffle(rng, slots.slice(2)));
 }
 
-// 把手写选择题的选项打乱,并同步调整错因标注的下标
+// 把手写选择/多选题的选项打乱,并同步调整答案下标与错因标注
 export function prepareQuestion(q, rng) {
-  if (q.type !== 'choice' || q.generated) return { ...q };
+  if ((q.type !== 'choice' && q.type !== 'multi') || q.generated) return { ...q };
   const order = shuffle(
     rng,
     q.options.map((_, i) => i),
@@ -168,7 +168,17 @@ export function prepareQuestion(q, rng) {
   order.forEach((orig, idx) => {
     if (q.mis && q.mis[orig]) mis[idx] = q.mis[orig];
   });
-  return { ...q, options: order.map((i) => q.options[i]), answer: order.indexOf(q.answer), mis };
+  const out = { ...q, options: order.map((i) => q.options[i]), mis };
+  if (q.type === 'multi') {
+    const set = new Set(q.answers || []);
+    out.answers = order
+      .map((orig, idx) => (set.has(orig) ? idx : -1))
+      .filter((idx) => idx >= 0)
+      .sort((a, b) => a - b);
+    return out;
+  }
+  out.answer = order.indexOf(q.answer);
+  return out;
 }
 
 // 从题库里取一道题:同知识点、难度最接近,避开本关已出和 24 小时内答过的题。
@@ -211,6 +221,14 @@ export function questionById(save, id, rng) {
 // 判定作答
 export function checkAnswer(q, given) {
   if (q.type === 'choice') return Number(given) === q.answer;
+  if (q.type === 'multi') {
+    const picked = (Array.isArray(given) ? given : String(given).split(','))
+      .map((x) => Number(x))
+      .filter((x) => Number.isInteger(x));
+    const uniq = [...new Set(picked)].sort((a, b) => a - b);
+    const right = [...new Set(q.answers || [])].sort((a, b) => a - b);
+    return uniq.length > 0 && uniq.length === right.length && uniq.every((v, i) => v === right[i]);
+  }
   return normalizeNumber(given) === normalizeNumber(q.answer);
 }
 
@@ -222,6 +240,13 @@ function normalizeNumber(s) {
 // 选错时对应的错因,供导师一级提示使用
 export function misconceptionFor(q, given) {
   if (q.type === 'choice') return (q.mis && q.mis[Number(given)]) || null;
+  if (q.type === 'multi') {
+    const arr = (Array.isArray(given) ? given : String(given).split(','))
+      .map((x) => Number(x))
+      .filter((x) => Number.isInteger(x))
+      .sort((a, b) => a - b);
+    return (q.mis && q.mis[arr.join(',')]) || null;
+  }
   return (q.misByValue && q.misByValue[normalizeNumber(given)]) || null;
 }
 

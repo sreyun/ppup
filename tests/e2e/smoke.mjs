@@ -73,6 +73,37 @@ function solveDom() {
     return null;
   };
   const val = solve(stem);
+  if (q.querySelector('.multi-actions')) {
+    // 综合探究多选题:按题干查找正确选项文本(选项在出题时已被打乱)
+    const answers = {
+      '下面哪些词语搭配是正确的?选出所有正确的。': ['一只小鸟', '一头大象', '一朵白云'],
+      '下面哪些立体图形有 6 个平平的面?选出所有正确的。': ['长方体', '正方体'],
+      '下面哪些钱数合起来正好是 1 元?选出所有正确的。': ['5 角 + 5 角', '2 角 + 8 角'],
+      '下面哪些是一组反义词?选出所有正确的。': ['大——小', '上——下', '早——晚'],
+      '关于角和直角,下面哪些说法是正确的?选出所有正确的。': ['角有一个顶点和两条边', '直角比锐角大', '三角尺上有一个直角'],
+      'Which words are colours? Choose all the correct answers.': ['red', 'blue', 'green'],
+      '下面哪些质量合起来正好是 1 千克?选出所有正确的。': ['500 克 + 500 克', '700 克 + 300 克', '250 克 + 750 克'],
+      '下面哪些说法是正确的?选出所有正确的。': ['1 时 = 60 分', '1 分 = 60 秒', '半小时 = 30 分'],
+      '下面哪些图形的面积可以用“边长 × 边长”来计算?选出所有正确的。': ['边长为 4 厘米的正方形', '长 4 厘米、宽 4 厘米的长方形', '边长 5 分米的正方形桌面'],
+      '下面哪些句子用了比喻的修辞手法?选出所有正确的。': ['月亮像一条弯弯的小船。', '秋风吹过,落叶像一只只蝴蝶飞舞。', '这片草地像一块绿色的地毯。'],
+      '下面哪些年份是闰年?选出所有正确的。': ['2000 年', '2016 年', '2024 年'],
+      '下面哪些时刻用 24 时计时法表示是正确的?选出所有正确的。': ['下午 3 时 → 15 时', '上午 8 时 → 8 时', '晚上 10 时 → 22 时'],
+      '下面哪些算式的结果与 25 × 12 相等?选出所有正确的。': ['25 × 4 × 3', '25 × 10 + 25 × 2', '25 × (10 + 2)'],
+      '下面哪些成语和“专心致志”意思相近?选出所有正确的。': ['全神贯注', '聚精会神', '一心一意'],
+      '关于三角形,下面哪些说法是正确的?选出所有正确的。': ['三角形任意两边之和大于第三边', '等边三角形的三个角都是 60°', '等腰三角形的两条腰相等'],
+      '下面哪些小数去掉末尾的 0 后大小不变?选出所有正确的。': ['3.50', '12.0', '5.600'],
+      'Which sentences are correct? Choose all the correct answers.': ['She goes to school by bus.', 'They go to school by bus.', 'Tom goes to school by bus.'],
+      '下面哪些句子把事物当作人来写?选出所有正确的。': ['小草从泥土里探出头来。', '春风轻轻地抚摸着大地。', '鸟儿在枝头唱着欢快的歌。'],
+      'Which habits are good for our health? Choose all the correct answers.': ['Drink enough water every day.', 'Do exercise every day.'],
+      '下面哪些故事出自《西游记》?选出所有正确的。': ['三打白骨精', '大闹天宫', '三借芭蕉扇'],
+    };
+    const want = answers[stem];
+    const all = [...q.querySelectorAll('.opt')].map((b, i) => ({ i, text: (b.querySelector('.opt-text') || b).textContent.trim() }));
+    let indices = want ? all.filter((o) => want.includes(o.text)).map((o) => o.i) : [];
+    const solved = !!want && indices.length === want.length;
+    if (!indices.length) indices = [0, 1];
+    return { kind: 'multi', indices, solved };
+  }
   const opts = [...q.querySelectorAll('.opt')].map((b, i) => ({ i, text: (b.querySelector('.opt-text') || b).textContent, ok: !b.disabled && !b.classList.contains('gone') })).filter((o) => o.ok);
   if (opts.length) {
     if (val !== null) {
@@ -143,6 +174,13 @@ async function run(viewport, label) {
         if (a.kind === 'choice') {
           const loc = page.locator(`#qbox .opt[data-i="${a.index}"]`);
           if ((await loc.count()) && (await loc.isEnabled())) await loc.click();
+        } else if (a.kind === 'multi') {
+          for (const idx of a.indices) {
+            const loc = page.locator(`#qbox .opt[data-i="${idx}"]`);
+            if ((await loc.count()) && (await loc.isEnabled())) await loc.click();
+          }
+          const ok = page.locator('#qbox [data-act="multi-ok"]');
+          if ((await ok.count()) && (await ok.isEnabled())) await ok.click();
         } else {
           for (const ch of String(a.value)) {
             const key = page.locator(`#qbox .key[data-k="${ch}"]`);
