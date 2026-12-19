@@ -12,10 +12,12 @@ import * as g5 from './g5.js';
 import * as g5b from './g5b.js';
 import { GENERATORS } from './mathgen.js';
 import { G2_EXT, G5_EXT } from './extends.js';
+import { MULTI_BY_COURSE } from './multi.js';
 
 const CN_GRADE = { 1: '一年级', 2: '二年级', 3: '三年级', 4: '四年级', 5: '五年级' };
 
 function course(key, grade, term, mod) {
+  const questions = [...(mod.QUESTIONS || []), ...(MULTI_BY_COURSE[key] || [])];
   return {
     key,
     grade,
@@ -25,6 +27,7 @@ function course(key, grade, term, mod) {
     fullLabel: `${CN_GRADE[grade]}${term === '下' ? '下' : '上'}`,
     band: grade <= 2 ? 'low' : 'high',
     ...mod,
+    QUESTIONS: questions,
   };
 }
 

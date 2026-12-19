@@ -233,6 +233,27 @@ test('学习记录:连续天数、按天统计、最近 7 天', () => {
   assert.equal(week[5].minutes, 12);
 });
 
+test('多选题:判题要求选出全部正确项,少选、多选、错选都不算对', () => {
+  const q = { type: 'multi', options: ['A', 'B', 'C', 'D'], answers: [0, 2] };
+  assert.equal(E.checkAnswer(q, [0, 2]), true);
+  assert.equal(E.checkAnswer(q, [2, 0]), true, '顺序不影响判题');
+  assert.equal(E.checkAnswer(q, [0]), false, '少选');
+  assert.equal(E.checkAnswer(q, [0, 1, 2]), false, '多选');
+  assert.equal(E.checkAnswer(q, [0, 3]), false, '错选');
+  assert.equal(E.checkAnswer(q, []), false, '空选');
+});
+
+test('多选题:选项打乱后正确项下标同步更新', () => {
+  const q = { type: 'multi', options: ['甲', '乙', '丙', '丁'], answers: [1, 2], mis: {} };
+  for (let seed = 1; seed <= 30; seed++) {
+    const p = E.prepareQuestion(q, makeRng(seed));
+    assert.equal(p.type, 'multi');
+    assert.equal(p.answers.length, 2);
+    assert.deepEqual(p.answers.map((i) => p.options[i]).sort(), ['乙', '丙'].sort());
+    assert.equal(E.checkAnswer(p, p.answers), true);
+  }
+});
+
 test('区域进度:星数、通关数、平均掌握度', () => {
   const s = fresh();
   const { region } = findStage('g2-math-1');

@@ -65,7 +65,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .btn.block { width: 100%; }
 .link { background: none; border: 0; color: var(--primary); padding: 4px 0; font-size: 13px; text-decoration: underline; min-height: 0; }
 .icon-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); }
-.icon-btn.sm { width: 34px; height: 34px; border-radius: 10px; }
+.icon-btn.sm { width: 36px; height: 36px; border-radius: 10px; }
 .icon-btn:hover { color: var(--primary); border-color: #c9d3f7; }
 .btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .btns.end { justify-content: flex-end; }
@@ -80,7 +80,7 @@ input:focus, select:focus { border-color: var(--primary); outline: none; box-sha
 .check input, .switch input { width: 20px; min-height: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip-btn { min-height: 40px; padding: 6px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 15px; }
-.chip-btn.sm { min-height: 34px; font-size: 13px; padding: 4px 12px; }
+.chip-btn.sm { min-height: 36px; font-size: 13px; padding: 4px 12px; }
 .chip-btn.on { background: var(--primary); border-color: var(--primary); color: #fff; }
 .chips.big .chip-btn { min-height: 48px; font-size: 17px; padding: 8px 20px; }
 .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: #efede6; color: var(--ink-2); white-space: nowrap; }
@@ -404,6 +404,13 @@ body.band-low .opt { font-size: 22px; min-height: 66px; }
 .opt.wrong .opt-key { background: var(--warn); color: #fff; border-color: var(--warn); }
 .opt.wrong::after { content: '✕'; font-size: 18px; font-weight: 800; color: var(--warn); margin-left: auto; opacity: 0.75; }
 .opt.gone { opacity: 0.32; text-decoration: line-through; background: #f5f3ee; box-shadow: none; }
+.opt.picked { border-color: var(--primary); background: #eef3ff; }
+.opt.picked .opt-key { background: var(--primary); color: #fff; border-color: var(--primary); }
+.opt.picked:not(.right):not(.wrong)::after { content: '●'; color: var(--primary); font-size: 13px; margin-left: auto; }
+.opt.missed { border-color: var(--ok); border-style: dashed; background: #f4fbf6; opacity: 1; }
+.multi-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.multi-actions .btn { min-width: 150px; min-height: 48px; }
+.multi-actions .key-hint { margin: 0; flex: 1; min-width: 180px; }
 .key-hint { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 .answer-line { display: flex; align-items: center; gap: 12px; }
 .answer-label { font-size: 13px; white-space: nowrap; }
@@ -685,7 +692,7 @@ body.band-low .opt { font-size: 22px; min-height: 66px; }
   .tutor-head .face-lg { width: 52px; }
   .tutor-head-txt b { font-size: 15px; }
   .tutor-sugs { padding: 8px 12px 0; }
-  .tutor-sugs .chip-btn { font-size: 12px; min-height: 32px; }
+  .tutor-sugs .chip-btn { font-size: 12px; min-height: 36px; }
 }
 
 /* ---------- 弹层与提示 ---------- */

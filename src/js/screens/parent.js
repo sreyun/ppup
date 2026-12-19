@@ -135,14 +135,14 @@ function voiceTab() {
       const opts = [`<option value="">自动挑选(当前:${esc(cur.voice ? cur.voice.name : '系统默认')})</option>`]
         .concat(list.map((v) => `<option value="${esc(v.uri)}" ${st.voices && st.voices[role] === v.uri ? 'selected' : ''}>${esc(v.name)}${v.natural ? '(自然人声)' : ''}</option>`))
         .join('');
-      return `<div class="voice-row"><div><b>${name}</b><span class="muted small">${desc}</span></div><select data-role="${role}" class="vsel">${opts}</select><button class="btn secondary" data-act="preview" data-role="${role}">${icon('play', { size: 14 })}试听</button></div>`;
+      return `<div class="voice-row"><div><b>${name}</b><span class="muted small">${desc}</span></div><select data-role="${role}" class="vsel" aria-label="${name}的声音">${opts}</select><button class="btn secondary" data-act="preview" data-role="${role}">${icon('play', { size: 14 })}试听</button></div>`;
     })
     .join('');
   const naturals = list.filter((v) => v.natural).length;
   return `<section class="panel form"><div class="panel-head"><h3>角色声音</h3><span class="muted small">系统里有 ${list.length} 个中文音色,其中 ${naturals} 个自然人声</span></div>
     ${naturals ? '' : '<div class="notice">当前浏览器没有自然人声,声音会偏机械。推荐用电脑版 Microsoft Edge 打开,它自带“晓晓、晓伊、云希、云夏”等自然人声。</div>'}
     ${rows}
-    <label class="field"><span>整体语速</span><select id="vr">${[0.85, 0.9, 0.95, 1, 1.05, 1.1].map((r) => `<option value="${r}" ${Number(st.voiceRate || 1) === r ? 'selected' : ''}>${r === 1 ? '标准' : r < 1 ? '慢一点 ' + r : '快一点 ' + r}</option>`).join('')}</select></label>
+    <label class="field"><span>整体语速</span><select id="vr" aria-label="整体语速">${[0.85, 0.9, 0.95, 1, 1.05, 1.1].map((r) => `<option value="${r}" ${Number(st.voiceRate || 1) === r ? 'selected' : ''}>${r === 1 ? '标准' : r < 1 ? '慢一点 ' + r : '快一点 ' + r}</option>`).join('')}</select></label>
     <div class="btns"><button class="btn primary" data-act="savevoice">保存</button></div>
     <p class="small muted">正式版会换成授权的云端音色,每个角色一个与年龄相符的专属声音。</p>
   </section>`;

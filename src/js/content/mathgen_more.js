@@ -148,7 +148,7 @@ function g2bDivRem(rng, d) {
     return { stem: `${a} ÷ ${b} = (  )……${r}`, answer: q, distractors: [{ value: q + 1, mis: '商大了,余数会不够减' }, { value: r, mis: '把余数当成商了' }, { value: q - 1 > 0 ? q - 1 : q + 2, mis: '商小了,余数比除数大' }], hints: [`想:${b} 乘几最接近 ${a},并且不超过 ${a}。`, `${b} × ${q} = ${b * q},${a} - ${b * q} = ${r}。`, `商是 ${q},余数是 ${r}。`] };
   }
   if (d === 4) {
-    return { stem: `有 ${a} 个桃子,每 ${b} 个装一盘,最多能装满几盘?还剩几个?最多装满几盘?`, answer: q, distractors: [{ value: q + 1, mis: '剩下的不够装一盘,不能再商 1' }, { value: r, mis: '题目问的是装满几盘,不是还剩几个' }, { value: a - b * q, mis: '把余数当成盘数了' }], hints: ['求“最多装满几盘”,就是求商,余下的不够一盘不算。', `${a} 里面最多有 ${q} 个 ${b}:${b} × ${q} = ${b * q}。`, `最多装满 ${q} 盘,还剩 ${r} 个。`] };
+    return { stem: `有 ${a} 个桃子,每 ${b} 个装一盘,最多能装满几盘?还剩几个?`, answer: q, distractors: [{ value: q + 1, mis: '剩下的不够装一盘,不能再商 1' }, { value: r, mis: '题目问的是装满几盘,不是还剩几个' }, { value: a - b * q, mis: '把余数当成盘数了' }], hints: ['求“最多装满几盘”,就是求商,余下的不够一盘不算。', `${a} 里面最多有 ${q} 个 ${b}:${b} × ${q} = ${b * q}。`, `最多装满 ${q} 盘,还剩 ${r} 个。`] };
   }
   const divisor = randInt(rng, 4, 9);
   return { stem: `在 □ ÷ ${divisor} = ${randInt(rng, 2, 6)}……△ 中,余数 △ 最大是几?`, answer: divisor - 1, distractors: [{ value: divisor, mis: '余数一定要比除数小,不能等于除数' }, { value: divisor + 1, mis: '余数不能比除数大' }, { value: Math.max(0, divisor - 2), mis: '余数最大可以比除数小 1' }], hints: ['余数必须比除数小。', `除数是 ${divisor},余数最大只能是 ${divisor} - 1。`, `余数最大是 ${divisor - 1}。`] };
@@ -333,6 +333,18 @@ function g5bFactor(rng, d) {
 }
 
 // ---------- 五年级下:分数加减法 ----------
+function gcdNum(a, b) {
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
+// 分数结果统一化成最简分数;能整除时直接写整数
+function fracText(n, d) {
+  const g = gcdNum(n, d);
+  const nn = n / g;
+  const dd = d / g;
+  return dd === 1 ? String(nn) : `${nn}/${dd}`;
+}
+
 function g5bFracOp(rng, d) {
   if (d <= 2) {
     const den = randInt(rng, 5, 12);
@@ -340,13 +352,18 @@ function g5bFracOp(rng, d) {
     const b = randInt(rng, 1, den - 1 - a);
     if (a + b >= den) return g5bFracOp(rng, d);
     const sum = a + b;
-    return { stem: `${a}/${den} + ${b}/${den} = ?`, answer: `${sum}/${den}`, choiceOnly: true, distractors: [{ value: `${sum}/${den * 2}`, mis: '同分母分数相加,分母不变,只把分子相加' }, { value: `${sum + 1}/${den}`, mis: '分子加错了一个' }, { value: `${sum + 2}/${den}`, mis: '分子多加了一个' }, { value: `${sum}/${den + 1}`, mis: '分母不能相加,要保持不变' }], hints: ['同分母分数相加:分母不变,分子相加。', `${a}/${den} + ${b}/${den} = ${a + b}/${den}。`, `结果是 ${sum}/${den}${sum % den === 0 ? ',也就是 1' : ''}。`] };
+    const ans = fracText(sum, den);
+    const reduced = ans !== `${sum}/${den}`;
+    return { stem: `${a}/${den} + ${b}/${den} = ?`, answer: ans, choiceOnly: true, distractors: [{ value: `${sum}/${den * 2}`, mis: '同分母分数相加,分母不变,只把分子相加' }, { value: `${sum + 1}/${den}`, mis: '分子加错了一个' }, { value: `${sum + 2}/${den}`, mis: '分子多加了一个' }, { value: `${sum}/${den + 1}`, mis: '分母不能相加,要保持不变' }], hints: ['同分母分数相加:分母不变,分子相加。', `${a}/${den} + ${b}/${den} = ${sum}/${den}${reduced ? `,约分后是 ${ans}` : ''}。`, `结果是 ${ans}。`] };
   }
   if (d === 3) {
     const den = randInt(rng, 5, 10);
     const a = randInt(rng, 2, den - 1);
     const b = randInt(rng, 1, a - 1);
-    return { stem: `${a}/${den} - ${b}/${den} = ?`, answer: `${a - b}/${den}`, choiceOnly: true, distractors: [{ value: `${a + b}/${den}`, mis: '同分母分数相减,母不变,分子相减' }, { value: `${a - b}/${den * 2}`, mis: '分母不变,不能把分母也相加' }, { value: `${a - b - 1 > 0 ? a - b - 1 : a - b + 1}/${den}`, mis: '分子算错了' }], hints: ['同分母分数相减:分母不变,分子相减。', `${a}/${den} - ${b}/${den} = ${a - b}/${den}。`, `结果是 ${a - b}/${den}。`] };
+    const diff = a - b;
+    const ans = fracText(diff, den);
+    const reduced = ans !== `${diff}/${den}`;
+    return { stem: `${a}/${den} - ${b}/${den} = ?`, answer: ans, choiceOnly: true, distractors: [{ value: `${a + b}/${den}`, mis: '同分母分数相减,分母不变,分子相减' }, { value: `${diff}/${den * 2}`, mis: '分母不变,不能把分母也相加' }, { value: `${diff - 1 > 0 ? diff - 1 : diff + 1}/${den}`, mis: '分子算错了' }], hints: ['同分母分数相减:分母不变,分子相减。', `${a}/${den} - ${b}/${den} = ${diff}/${den}${reduced ? `,约分后是 ${ans}` : ''}。`, `结果是 ${ans}。`] };
   }
   if (d === 4) {
     const den = pick(rng, [3, 4, 5, 6, 8]);
@@ -413,7 +430,7 @@ function g1Time(rng, d) {
   }
   const right = `${nextH}:00`;
   const wrongs = [`${h}:30`, `${h}:00`, `${((nextH - 1 + 1) % 12) + 1}:00`].filter((x, i, a) => x !== right && a.indexOf(x) === i).slice(0, 3);
-  return { stem: '钟面上是几时几分?再过半小时是几时?', figure: { type: 'clock', h, m: 30 }, answer: right, choiceOnly: true, distractors: wrongs.map((v) => ({ value: v, mis: '半小时是 30 分,分针从 6 走到 12,时针要走到下一格' })), hints: ['先读钟面:几时 30 分;再过半小时,分针走半圈到 12。', `${h} 时 30 分再过 30 分,正好是 ${nextH} 时整。`, `所以是 ${nextH}:00。`] };
+  return { stem: '钟面上是几时半?再过半小时是几时?', figure: { type: 'clock', h, m: 30 }, answer: right, choiceOnly: true, distractors: wrongs.map((v) => ({ value: v, mis: '半小时是 30 分,分针从 6 走到 12,时针要走到下一格' })), hints: ['先读钟面:几时半就是几时 30 分;再过半小时,分针走半圈到 12。', `${h} 时 30 分再过 30 分,正好是 ${nextH} 时整。`, `所以是 ${nextH}:00。`] };
 }
 
 export const MORE_GENERATORS = {

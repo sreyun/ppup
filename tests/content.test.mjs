@@ -46,12 +46,18 @@ for (const key of COURSE_KEYS) {
     }
   });
 
-  test(`${label}:手写选择题有四个不重复选项、答案下标有效、三级提示`, () => {
+  test(`${label}:手写题目选项不重复、答案有效、三级提示`, () => {
     for (const q of c.QUESTIONS) {
-      assert.equal(q.type, 'choice', q.id);
+      assert.ok(q.type === 'choice' || q.type === 'multi', `${q.id} 未知题型 ${q.type}`);
       assert.equal(q.options.length, 4, `${q.id} 选项数`);
       assert.equal(new Set(q.options).size, 4, `${q.id} 选项重复`);
-      assert.ok(Number.isInteger(q.answer) && q.answer >= 0 && q.answer < 4, `${q.id} 答案下标`);
+      if (q.type === 'choice') {
+        assert.ok(Number.isInteger(q.answer) && q.answer >= 0 && q.answer < 4, `${q.id} 答案下标`);
+      } else {
+        assert.ok(Array.isArray(q.answers) && q.answers.length >= 2 && q.answers.length < 4, `${q.id} 多选题正确项数量`);
+        assert.equal(new Set(q.answers).size, q.answers.length, `${q.id} 多选题正确项重复`);
+        for (const a of q.answers) assert.ok(Number.isInteger(a) && a >= 0 && a < 4, `${q.id} 多选题答案下标`);
+      }
       assert.equal(q.hints.length, 3, `${q.id} 提示`);
       for (const h of q.hints) assert.ok(typeof h === 'string' && h.length > 1, `${q.id} 提示为空`);
       assert.ok(q.difficulty >= 1 && q.difficulty <= 5, `${q.id} 难度`);
@@ -105,6 +111,21 @@ test('数学出题器:每个知识点、每个难度、多个种子都生成合�
   }
 });
 
+test('课程体系:每册都有 2 道综合探究多选题,难度 4-5', () => {
+  for (const key of COURSE_KEYS) {
+    const c = COURSES[key];
+    const multi = c.QUESTIONS.filter((q) => q.type === 'multi');
+    assert.ok(multi.length >= 2, `${key} 多选题数量 ${multi.length}`);
+    for (const q of multi) {
+      assert.ok(!isGenerated(q.kp), `${q.id} 的多选题挂在生成题知识点 ${q.kp} 上,会永远抽不到`);
+      assert.ok(q.difficulty >= 4 && q.difficulty <= 5, `${q.id} 多选题应为 d4-5`);
+      assert.ok(q.answers.length >= 2 && q.answers.length < q.options.length, `${q.id} 多选题答案应部分正确`);
+      const picked = q.answers.map((i) => q.options[i]);
+      assert.equal(new Set(picked).size, picked.length, `${q.id} 多选题答案文本重复`);
+    }
+  }
+});
+
 test('课程体系:一至五年级每学年都有上、下学期,每册四个区域齐全', () => {
   assert.deepEqual(SUPPORTED_GRADES, [1, 2, 3, 4, 5]);
   for (const g of SUPPORTED_GRADES) assert.deepEqual(termsOf(g), ['上', '下'], `${g} 年级应有两个学期`);
@@ -122,6 +143,27 @@ test('数学出题器:同一个种子生成同一道题', () => {
   const a = generateQuestion('g2.math.addsub', 2, 12345, 2);
   const b = generateQuestion('g2.math.addsub', 2, 12345, 2);
   assert.deepEqual(a, b);
+});
+
+test('数学出题器:分数结果化为最简分数,应用题表述不重复', () => {
+  for (const idx of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    for (let seed = 1; seed <= 80; seed++) {
+      const q = generateQuestion('g5b.math.fracop', idx <= 2 ? idx : 3, seed * 131, 5);
+      const m = q.stem.match(/^(\d+)\/(\d+) ([+-]) (\d+)\/(\d+) = \?$/);
+      assert.ok(m, q.stem);
+      const num = Number(m[1]) + (m[3] === '+' ? 1 : -1) * Number(m[4]);
+      const den = Number(m[2]);
+      const g = (a, b) => (b ? g(b, a % b) : a);
+      const k = g(num, den);
+      const expect = `${num / k}/${den / k}`;
+      assert.equal(q.options[q.answer], expect, `${q.stem} 结果应约分:${q.options}`);
+    }
+  }
+  for (let seed = 1; seed <= 200; seed++) {
+    const q = generateQuestion('g2b.math.divrem', 4, seed * 97, 2);
+    assert.ok(!/最多.*最多/.test(q.stem) || q.stem.split('最多').length === 2, `表述重复:${q.stem}`);
+    assert.ok(q.stem.endsWith('最多能装满几盘?还剩几个?'), q.stem);
+  }
 });
 
 test('数学出题器:答案按算式验算正确', () => {

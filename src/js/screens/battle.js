@@ -332,6 +332,7 @@ function next() {
   const q = C.nextQuestion(b, ctx.save, b.rng, now());
   if (!q) return finish(C.battleOutcome(b));
   b.typed = '';
+  b.multiSel = [];
   renderQuestion();
   renderSkills();
   renderTurn();
@@ -374,6 +375,7 @@ function renderQuestion() {
   if (!el) return;
   const tags = [
     q.difficulty >= 5 ? '<span class="tag hot">挑战</span>' : '',
+    q.type === 'multi' ? '<span class="tag accent">多选</span>' : '',
     q.wrongKey ? '<span class="tag violet">老对手</span>' : '',
     b.weak.includes(q.kp) ? '<span class="tag hot weak-tag">Boss 弱点 ×2</span>' : '',
     q.ext ? '<span class="tag">拓展</span>' : '',
@@ -381,12 +383,19 @@ function renderQuestion() {
   let diff = '';
   for (let i = 0; i < 5; i++) diff += `<i class="${i < q.difficulty ? 'on' : ''}"></i>`;
   const isChoice = q.type === 'choice';
-  const body = isChoice
-    ? `<div class="options ${q.options.some((o) => o.length > 12) ? 'long' : ''}">${q.options
-        .map((o, i) => `<button class="opt" data-act="opt" data-i="${i}"><span class="opt-key">${'ABCD'[i]}</span><span class="opt-text">${esc(o)}</span></button>`)
+  const isMulti = q.type === 'multi';
+  const optClass = isMulti || isChoice ? `options ${isMulti ? 'multi' : ''} ${q.options.some((o) => o.length > 12) ? 'long' : ''}` : '';
+  const body = isMulti
+    ? `<div class="${optClass}" role="group" aria-label="多选题,可选多个答案">${q.options
+        .map((o, i) => `<button class="opt" data-act="opt" data-i="${i}" aria-pressed="false"><span class="opt-key">${'ABCD'[i]}</span><span class="opt-text">${esc(o)}</span></button>`)
         .join('')}</div>
+       <div class="multi-actions"><button class="btn primary" data-act="multi-ok" disabled>${icon('check', { size: 18 })}提交答案</button><span class="key-hint">本题有多个正确答案,全部选对才算对;可按 A-D 选择或取消,回车提交</span></div>`
+    : isChoice
+      ? `<div class="${optClass}">${q.options
+          .map((o, i) => `<button class="opt" data-act="opt" data-i="${i}"><span class="opt-key">${'ABCD'[i]}</span><span class="opt-text">${esc(o)}</span></button>`)
+          .join('')}</div>
        <p class="key-hint">也可以按键盘 A / B / C / D 作答</p>`
-    : `<div class="answer-line"><span class="muted answer-label">我的答案</span><div class="display" id="disp" aria-live="polite"></div></div>
+      : `<div class="answer-line"><span class="muted answer-label">我的答案</span><div class="display" id="disp" aria-live="polite"></div></div>
        <div class="keypad">${['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '.', '⌫']
          .map((k) => `<button class="key" data-act="key" data-k="${k}" aria-label="${k === '⌫' ? '删除' : k}">${k}</button>`)
          .join('')}</div>
@@ -399,8 +408,11 @@ function renderQuestion() {
   bind(el, {
     read: () => readQuestion(),
     opt: (btn) => {
-      if (!btn.disabled) submit(Number(btn.dataset.i));
+      if (btn.disabled) return;
+      if (q.type === 'multi') toggleMulti(btn);
+      else submit(Number(btn.dataset.i));
     },
+    'multi-ok': () => submitMulti(),
     key: (btn) => pressKey(btn.dataset.k),
     ok: () => submitTyped(),
   });
@@ -434,8 +446,40 @@ function submitTyped() {
   else toast('先用数字键盘输入答案', 'warn');
 }
 
+function toggleMulti(btn) {
+  const b = ctx.battle;
+  const q = b && b.q;
+  if (!b || !q || q.type !== 'multi' || b.locked || btn.disabled) return;
+  const idx = Number(btn.dataset.i);
+  b.multiSel = Array.isArray(b.multiSel) ? b.multiSel : [];
+  const at = b.multiSel.indexOf(idx);
+  if (at >= 0) {
+    b.multiSel.splice(at, 1);
+    btn.classList.remove('picked');
+    btn.setAttribute('aria-pressed', 'false');
+  } else {
+    b.multiSel.push(idx);
+    btn.classList.add('picked');
+    btn.setAttribute('aria-pressed', 'true');
+  }
+  const ok = document.querySelector('#qbox [data-act="multi-ok"]');
+  if (ok) ok.disabled = b.multiSel.length === 0;
+}
+
+function submitMulti() {
+  const b = ctx.battle;
+  const q = b && b.q;
+  if (!b || !q || q.type !== 'multi' || b.locked) return;
+  const sel = (b.multiSel || []).slice().sort((a, c) => a - c);
+  if (!sel.length) {
+    toast('先选出你认为正确的答案', 'warn');
+    return;
+  }
+  submit(sel);
+}
+
 function lockInputs() {
-  document.querySelectorAll('#qbox .opt, #qbox .key, #qbox .key-ok').forEach((x) => {
+  document.querySelectorAll('#qbox .opt, #qbox .key, #qbox .key-ok, #qbox [data-act="multi-ok"]').forEach((x) => {
     x.disabled = true;
   });
 }
@@ -448,6 +492,16 @@ function unlockForRetry() {
     document.querySelectorAll('#qbox .opt').forEach((btn) => {
       if (!btn.classList.contains('wrong') && !btn.classList.contains('gone')) btn.disabled = false;
     });
+  } else if (q.type === 'multi') {
+    // 多选第一次答错:清空本次勾选,让孩子根据提示重新判断
+    b.multiSel = [];
+    document.querySelectorAll('#qbox .opt').forEach((btn) => {
+      btn.disabled = false;
+      btn.classList.remove('wrong', 'right', 'picked');
+      btn.setAttribute('aria-pressed', 'false');
+    });
+    const ok = document.querySelector('#qbox [data-act="multi-ok"]');
+    if (ok) ok.disabled = true;
   } else {
     document.querySelectorAll('#qbox .key, #qbox .key-ok').forEach((x) => (x.disabled = false));
     const d = document.getElementById('disp');
@@ -463,6 +517,18 @@ function unlockForRetry() {
 function markOption(given, correct) {
   const b = ctx.battle;
   const q = b.q;
+  if (q.type === 'multi') {
+    const picked = (Array.isArray(given) ? given : String(given).split(',')).map(Number);
+    const right = new Set((q.answers || []).map(Number));
+    document.querySelectorAll('#qbox .opt').forEach((btn) => {
+      const i = Number(btn.dataset.i);
+      btn.classList.remove('wrong', 'right');
+      btn.classList.remove('missed');
+      if (picked.includes(i)) btn.classList.add(right.has(i) ? 'right' : 'wrong');
+      else if (!correct && right.has(i)) btn.classList.add('missed');
+    });
+    return;
+  }
   if (q.type !== 'choice') {
     const d = document.getElementById('disp');
     if (d) {
@@ -832,6 +898,17 @@ async function onFrustrated() {
 function showAnswer() {
   const b = ctx.battle;
   const q = b.q;
+  if (q.type === 'multi') {
+    const right = new Set((q.answers || []).map(Number));
+    document.querySelectorAll('.opt').forEach((x) => {
+      x.disabled = true;
+      x.classList.remove('wrong', 'picked');
+      if (right.has(Number(x.dataset.i))) x.classList.add('right');
+    });
+    const ok = document.querySelector('#qbox [data-act="multi-ok"]');
+    if (ok) ok.disabled = true;
+    return;
+  }
   if (q.type === 'choice') {
     const btn = document.querySelector(`.opt[data-i="${q.answer}"]`);
     if (btn) {
@@ -987,14 +1064,20 @@ function onKeyDown(e) {
   const tag = (e.target && e.target.tagName) || '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   const q = b.q;
-  if (q.type === 'choice') {
+  if (q.type === 'choice' || q.type === 'multi') {
     const map = { a: 0, b: 1, c: 2, d: 3, 1: 0, 2: 1, 3: 2, 4: 3 };
+    if (q.type === 'multi' && e.key === 'Enter') {
+      e.preventDefault();
+      submitMulti();
+      return;
+    }
     const idx = map[String(e.key).toLowerCase()];
     if (idx === undefined) return;
     const btn = document.querySelector(`.opt[data-i="${idx}"]`);
     if (btn && !btn.disabled) {
       e.preventDefault();
-      submit(idx);
+      if (q.type === 'multi') toggleMulti(btn);
+      else submit(idx);
     }
     return;
   }

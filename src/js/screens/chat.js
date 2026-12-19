@@ -41,7 +41,7 @@ function render() {
         <div id="talk" hidden></div>
         <div class="chat-input">
           ${canMic ? `<button class="mic-big" data-act="hold" data-evt="pointerdown">${icon('mic', { size: 22 })}<span>按住说话</span></button>` : ''}
-          <form class="type-row" data-act="send" data-evt="submit"><input id="chatin" placeholder="${canMic ? '也可以打字' : '打字和小星聊天'}" maxlength="40" autocomplete="off"><button class="btn primary" type="submit">发送</button></form>
+          <form class="type-row" data-act="send" data-evt="submit"><input id="chatin" aria-label="和小星聊天输入框" placeholder="${canMic ? '也可以打字' : '打字和小星聊天'}" maxlength="40" autocomplete="off"><button class="btn primary" type="submit">发送</button></form>
         </div>
         <p class="note">${canMic ? '只在按住按钮时收音,说的话会转成文字。' : '这个浏览器不支持语音识别,推荐用电脑版 Chrome 或 Edge 体验语音。'}家长可以在家长端查看和清除聊天记录与小星的记忆。</p>
       </section>
