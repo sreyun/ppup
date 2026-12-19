@@ -610,16 +610,45 @@ export function variantFor(save, entry, rng, now) {
   return pickQuestion(save, entry.kp, entry.difficulty, new Set(), rng, now, entry.qid);
 }
 
-// ---------------- 商城 ----------------
+// ---------------- 商城(32 件精选学习激励收藏品:10 武器 · 10 皮肤 · 12 家园装饰) ----------------
 export const ITEMS = [
-  { id: 'w_wood', kind: 'weapon', name: '木质练习剑', rarity: '普通', price: 80, atk: 1, desc: '攻击 +1' },
-  { id: 'w_iron', kind: 'weapon', name: '精钢细剑', rarity: '精良', price: 240, atk: 2, desc: '攻击 +2' },
-  { id: 'w_star', kind: 'weapon', name: '星辉长剑', rarity: '稀有', price: 600, atk: 3, desc: '攻击 +3' },
-  { id: 's_blue', kind: 'skin', name: '海蓝披风', rarity: '普通', price: 300, color: '#2f6fd1', desc: '只改变外观' },
-  { id: 's_green', kind: 'skin', name: '森林斗篷', rarity: '普通', price: 300, color: '#2f9e6e', desc: '只改变外观' },
-  { id: 's_gold', kind: 'skin', name: '晨曦金甲', rarity: '稀有', price: 800, color: '#c9a227', desc: '只改变外观' },
-  { id: 'h_lamp', kind: 'home', name: '星光小夜灯', rarity: '普通', price: 60, desc: '家园装饰' },
-  { id: 'h_shelf', kind: 'home', name: '图鉴书架', rarity: '普通', price: 160, desc: '家园装饰' },
+  // 武器(10 件:按阶梯渐进成长,攻击 +1 至 +6)
+  { id: 'w_wood', kind: 'weapon', name: '木质练习剑', rarity: '普通', price: 80, atk: 1, color: '#a16207', icon: 'sword', desc: '攻击 +1 · 新手守护者的第一把木剑' },
+  { id: 'w_bamboo', kind: 'weapon', name: '青竹书卷剑', rarity: '普通', price: 120, atk: 1, color: '#15803d', icon: 'leaf', desc: '攻击 +1 · 墨香林翠竹削成,轻盈顺手' },
+  { id: 'w_iron', kind: 'weapon', name: '精钢细剑', rarity: '精良', price: 240, atk: 2, color: '#475569', icon: 'sword', desc: '攻击 +2 · 剑身清亮,稳扎稳打' },
+  { id: 'w_compass', kind: 'weapon', name: '齿轮星盘刃', rarity: '精良', price: 320, atk: 2, color: '#b45309', icon: 'target', desc: '攻击 +2 · 数塔城机关师锻造的算理之刃' },
+  { id: 'w_coral', kind: 'weapon', name: '彩虹珊瑚杖', rarity: '精良', price: 420, atk: 3, color: '#0284c7', icon: 'sparkle', desc: '攻击 +3 · 彩虹港海浪凝成的七彩魔杖' },
+  { id: 'w_star', kind: 'weapon', name: '星辉长剑', rarity: '稀有', price: 600, atk: 3, color: '#3b5bdb', icon: 'star', desc: '攻击 +3 · 挥动时洒下点点星尘' },
+  { id: 'w_moon', kind: 'weapon', name: '诗仙明月笔', rarity: '稀有', price: 750, atk: 4, color: '#6366f1', icon: 'scroll', desc: '攻击 +4 · 挥毫如剑,诗意流转' },
+  { id: 'w_aurora', kind: 'weapon', name: '极光破晓刃', rarity: '史诗', price: 1100, atk: 4, color: '#7c3aed', icon: 'bolt', desc: '攻击 +4 · 试炼塔极光淬炼的流光神刃' },
+  { id: 'w_prism', kind: 'weapon', name: '智慧棱镜圣杖', rarity: '史诗', price: 1500, atk: 5, color: '#0891b2', icon: 'eye', desc: '攻击 +5 · 折射五科星光的智者法杖' },
+  { id: 'w_cosmos', kind: 'weapon', name: '苍穹星河神剑', rarity: '传说', price: 2200, atk: 6, color: '#c026d3', icon: 'crown', desc: '攻击 +6 · 传说级星河圣剑,只属于坚持不懈的守护者' },
+
+  // 皮肤(10 件:只改变英雄外观光环与装扮配色,不影响强弱)
+  { id: 's_blue', kind: 'skin', name: '海蓝披风', rarity: '普通', price: 180, color: '#2f6fd1', accent: '#74c0fc', desc: '只改变外观 · 清爽的蔚蓝星海披风' },
+  { id: 's_green', kind: 'skin', name: '森林斗篷', rarity: '普通', price: 180, color: '#2f9e6e', accent: '#8ce99a', desc: '只改变外观 · 带着竹林清香的翡翠斗篷' },
+  { id: 's_sakura', kind: 'skin', name: '桃夭诗韵衫', rarity: '普通', price: 220, color: '#e6678c', accent: '#fcc2d7', desc: '只改变外观 · 诗仙阁落英缤纷的春风礼衫' },
+  { id: 's_amber', kind: 'skin', name: '齿轮学徒袍', rarity: '精良', price: 320, color: '#d97706', accent: '#fde68a', desc: '只改变外观 · 数塔城暖金绒边学者披风' },
+  { id: 's_sky', kind: 'skin', name: '彩虹航海服', rarity: '精良', price: 360, color: '#0284c7', accent: '#bae6fd', desc: '只改变外观 · 彩虹港乘风破浪的阳光水手装' },
+  { id: 's_violet', kind: 'skin', name: '紫藤星象袍', rarity: '稀有', price: 520, color: '#7c3aed', accent: '#ddd6fe', desc: '只改变外观 · 缀满星辰暗纹的优雅观星袍' },
+  { id: 's_crimson', kind: 'skin', name: '烈焰少年甲', rarity: '稀有', price: 580, color: '#dc2626', accent: '#fecaca', desc: '只改变外观 · 热烈勇敢的绯红星纹轻甲' },
+  { id: 's_gold', kind: 'skin', name: '晨曦金甲', rarity: '史诗', price: 800, color: '#c9a227', accent: '#fef08a', desc: '只改变外观 · 沐浴晨光的荣耀鎏金礼甲' },
+  { id: 's_moonlight', kind: 'skin', name: '广寒月华袍', rarity: '史诗', price: 960, color: '#4f46e5', accent: '#c7d2fe', desc: '只改变外观 · 银月轻纱流转的诗意华服' },
+  { id: 's_galaxy', kind: 'skin', name: '璀璨星河礼装', rarity: '传说', price: 1400, color: '#9333ea', accent: '#f5d0fe', desc: '只改变外观 · 凝聚满天星光的传说礼装' },
+
+  // 家园装饰(12 件:装扮我的星光小屋,支持陈列展示)
+  { id: 'h_lamp', kind: 'home', name: '星光小夜灯', rarity: '普通', price: 60, color: '#f59f00', icon: 'sparkle', zone: '书房', desc: '暖黄柔光伴你安心阅读' },
+  { id: 'h_plant', kind: 'home', name: '窗台多肉盆栽', rarity: '普通', price: 90, color: '#2f9e6e', icon: 'leaf', zone: '自然', desc: '学习间隙看看绿植,眼睛更舒服' },
+  { id: 'h_globe', kind: 'home', name: '奇趣地球仪', rarity: '普通', price: 120, color: '#228be6', icon: 'map', zone: '书房', desc: '转一转,发现世界五大洲的奥秘' },
+  { id: 'h_shelf', kind: 'home', name: '图鉴书架', rarity: '普通', price: 160, color: '#b45309', icon: 'book', zone: '书房', desc: '放满童话、科普与诗词绘本' },
+  { id: 'h_clock', kind: 'home', name: '齿轮咕咕钟', rarity: '精良', price: 220, color: '#d97706', icon: 'clock', zone: '书房', desc: '每到整点提醒你远眺护眼休息' },
+  { id: 'h_tea', kind: 'home', name: '墨香青瓷茶具', rarity: '精良', price: 260, color: '#0d9488', icon: 'scroll', zone: '书房', desc: '淡淡茶香伴着琅琅书声' },
+  { id: 'h_fish', kind: 'home', name: '彩虹微光鱼缸', rarity: '精良', price: 320, color: '#0284c7', icon: 'star', zone: '自然', desc: '几尾发光小鱼悠闲吐着泡泡' },
+  { id: 'h_telescope', kind: 'home', name: '星空天文望远镜', rarity: '稀有', price: 450, color: '#4f46e5', icon: 'eye', zone: '观星', desc: '推开窗就能数清银河里的星座' },
+  { id: 'h_piano', kind: 'home', name: '森林木质小钢琴', rarity: '稀有', price: 560, color: '#9a3412', icon: 'speaker', zone: '自然', desc: '通关后弹一曲轻快的胜利旋律' },
+  { id: 'h_cat', kind: 'home', name: '呼噜星光小橘猫', rarity: '史诗', price: 780, color: '#ea580c', icon: 'heart', zone: '萌宠', desc: '蜷在书桌旁呼噜呼噜陪你写题' },
+  { id: 'h_planet', kind: 'home', name: '悬浮太阳系星盘', rarity: '史诗', price: 980, color: '#7c3aed', icon: 'target', zone: '观星', desc: '八大行星在书桌上方缓缓公转' },
+  { id: 'h_tree', kind: 'home', name: '许愿萤火古树', rarity: '传说', price: 1500, color: '#16a34a', icon: 'trophy', zone: '自然', desc: '满树萤火点亮整座星光小屋的传说奇景' },
 ];
 
 export function buyItem(save, itemId, now) {

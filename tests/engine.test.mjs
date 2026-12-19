@@ -320,3 +320,15 @@ test('亲子加油纸条:家长留言、孩子回抱抱与清空', () => {
   assert.equal(E.setParentNote(s, { text: '   ' }, T0 + 2000), null);
   assert.equal(s.parentNote, null);
 });
+
+test('商城图鉴:32 件收藏编号唯一,武器/皮肤/家园分布完整且定价合理', () => {
+  assert.equal(E.ITEMS.length, 32);
+  const ids = new Set(E.ITEMS.map((i) => i.id));
+  assert.equal(ids.size, E.ITEMS.length);
+  assert.equal(E.ITEMS.filter((i) => i.kind === 'weapon').length, 10);
+  assert.equal(E.ITEMS.filter((i) => i.kind === 'skin').length, 10);
+  assert.equal(E.ITEMS.filter((i) => i.kind === 'home').length, 12);
+  for (const i of E.ITEMS) {
+    assert.ok(i.price > 0 && i.name && i.rarity && i.desc);
+  }
+});
