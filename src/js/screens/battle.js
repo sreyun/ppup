@@ -83,7 +83,7 @@ function frame() {
           <div class="fighter hero-side">
             <div class="unit-tag hero-tag"><span class="unit-mini-face">${portrait(s.profile.classId, 'proud', { skinColor: skinColor(), gender: E.heroGender(s) })}</span><b>${esc(E.heroNameOf(s))}</b><span>${esc(cls.name)}</span></div>
             <div class="hero-wrap" id="hero" data-face="${s.profile.classId}">${hero3D(s.profile.classId, { gender: E.heroGender(s), skinColor: skinColor(), weapon: E.equippedWeapon(s) })}</div>
-            <div class="ground-shadow" aria-hidden="true"></div>
+            <div class="fighter-dais hero-dais" aria-hidden="true"><i></i></div>
           </div>
           <div class="fighter foe-side" id="foe"></div>
         </div>
@@ -211,6 +211,7 @@ function renderFoe({ hit = false, defeated = false, fled = false, enter = false,
       ${badges}
     </div>
     <div class="foe-art ${state} ${hit && !gone ? 'hit' : ''} ${enter ? 'enter' : ''}">${monster3D(m.name, { regionId: b.region ? b.region.id : 'math', boss: m.boss, hpRatio: ratio, phase: b.bossPhase })}</div>
+    <div class="fighter-dais foe-dais" aria-hidden="true"><i></i></div>
     <div class="foe-hp-row">
       <span class="hp-label">HP</span>
       <div class="${hpClass}" role="progressbar" aria-label="${esc(m.name)} 生命值" aria-valuenow="${Math.max(0, m.hp)}" aria-valuemin="0" aria-valuemax="${m.max}"><i style="width:${Math.round(ratio * 100)}%"></i>${markers}</div>

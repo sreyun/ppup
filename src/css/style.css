@@ -2572,3 +2572,202 @@ body.band-low .passage-body { font-size: 18px; line-height: 1.95; }
   .hero3d-weapon { width: 50px; height: 50px; }
   .hero3d-weapon .weapon-art { width: 38px; height: 38px; }
 }
+
+/* ================= v1.6 顶级商业 RPG 战斗 HUD · 鎏金黑曜通透玻璃 · 3D 脚底星阵接地 ================= */
+
+/* 1. 消除底边缝隙,全屏实景 100% 无缝铺满 */
+.battle-fullscreen .scene-layer {
+  position: absolute;
+  inset: -4px;
+}
+.battle-fullscreen .arena-stage {
+  padding: 0 7% 248px;
+}
+
+/* 2. 英雄与怪物脚底 3D 星阵接地光环 + 柔和暖光融合(彻底消除生硬暗圈) */
+.model-3d-img {
+  -webkit-mask-image: radial-gradient(ellipse 41% 45% at 50% 45%, #000 54%, rgba(0, 0, 0, 0.55) 72%, transparent 94%);
+  mask-image: radial-gradient(ellipse 41% 45% at 50% 45%, #000 54%, rgba(0, 0, 0, 0.55) 72%, transparent 94%);
+  filter: drop-shadow(0 12px 18px rgba(10, 14, 34, 0.35)) contrast(1.06) brightness(1.04) saturate(1.08);
+}
+.model-3d-aura {
+  inset: 14%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--hero-fx, #ffd43b) 48%, rgba(255, 240, 190, 0.28)) 0%, transparent 68%);
+}
+.fighter-dais {
+  position: relative;
+  width: 176px;
+  height: 36px;
+  margin: -18px auto 2px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(12, 16, 38, 0.44) 0%, rgba(12, 16, 38, 0.14) 55%, transparent 78%);
+  pointer-events: none;
+  z-index: 1;
+}
+.fighter-dais i {
+  position: absolute;
+  inset: 3px 10px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 218, 117, 0.65);
+  box-shadow: 0 0 18px rgba(255, 212, 59, 0.45), inset 0 0 12px rgba(116, 192, 252, 0.32);
+}
+.foe-dais i {
+  border-color: rgba(255, 135, 135, 0.6);
+  box-shadow: 0 0 18px rgba(250, 82, 82, 0.38), inset 0 0 12px rgba(255, 192, 120, 0.25);
+}
+
+/* 3. 顶级商业 RPG 底部对话条:半透明黑曜鎏金玻璃 + 柔和光边,绝不遮死实景 */
+.battle-bottom-chrome {
+  max-width: 1160px;
+  padding: 0 18px 14px;
+  gap: 8px;
+}
+.battle-talk-float {
+  background: linear-gradient(90deg, rgba(14, 19, 44, 0.68) 0%, rgba(18, 24, 54, 0.52) 55%, rgba(14, 19, 44, 0.64) 100%) !important;
+  border: 1px solid rgba(255, 224, 130, 0.36) !important;
+  box-shadow: 0 12px 32px rgba(6, 10, 26, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+  backdrop-filter: blur(12px) saturate(1.2);
+  border-radius: 20px;
+  padding: 8px 16px;
+  color: #fff;
+}
+.battle-talk-float .bubble {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  color: #fff !important;
+}
+.battle-talk-float .bubble .who {
+  color: #ffe066 !important;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.battle-talk-float .bubble .text {
+  color: rgba(255, 252, 242, 0.96) !important;
+  font-size: 15px;
+  font-weight: 500;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+.battle-talk-float .q-resume-btn {
+  background: linear-gradient(135deg, #ffd43b 0%, #f08c00 100%) !important;
+  color: #1f1404 !important;
+  font-weight: 800;
+  border: 1px solid rgba(255, 255, 255, 0.55) !important;
+  box-shadow: 0 6px 18px rgba(240, 140, 0, 0.42);
+}
+
+/* 4. 顶级商业 RPG 技能操作栏:通透黑曜玻璃底座 + 流光灵感能量槽 + 立体鎏金技能勋章卡 */
+.dock-float {
+  background: linear-gradient(180deg, rgba(14, 19, 44, 0.64) 0%, rgba(10, 14, 34, 0.78) 100%) !important;
+  border: 1px solid rgba(255, 224, 130, 0.32) !important;
+  box-shadow: 0 16px 42px rgba(4, 8, 22, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  backdrop-filter: blur(14px) saturate(1.2);
+  border-radius: 22px;
+  padding: 10px 14px 12px;
+  color: #fff;
+}
+.dock-float .insp {
+  color: #ffe066;
+  margin-bottom: 10px;
+}
+.dock-float .insp b { color: #fff; font-size: 15px; }
+.dock-float .insp-tip { color: rgba(255, 252, 240, 0.72); }
+.dock-float .insp-bar {
+  height: 9px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+.dock-float .insp-bar i {
+  background: linear-gradient(90deg, #4dabf7 0%, #9775fa 52%, #ffd43b 100%);
+  box-shadow: 0 0 12px rgba(151, 117, 250, 0.75);
+}
+.dock-float .skills {
+  gap: 10px;
+}
+.dock-float .skill {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 10px;
+  min-height: 58px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.05) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border-radius: 16px;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px rgba(4, 8, 22, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+.dock-float .skill svg {
+  color: #ffe066;
+  filter: drop-shadow(0 0 6px rgba(255, 212, 59, 0.45));
+}
+.dock-float .skill span {
+  color: #ffffff;
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+.dock-float .skill small {
+  color: rgba(255, 252, 236, 0.78) !important;
+}
+.dock-float .skill:not(:disabled):hover {
+  transform: translateY(-3px);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.1) 100%) !important;
+  border-color: rgba(255, 224, 102, 0.72) !important;
+  box-shadow: 0 10px 24px rgba(4, 8, 22, 0.4), 0 0 18px rgba(255, 212, 59, 0.25);
+}
+.dock-float .skill:not(:disabled):active {
+  transform: translateY(0) scale(0.98);
+}
+.dock-float .skill:disabled {
+  opacity: 0.42;
+  filter: grayscale(0.4);
+}
+
+/* 职业招牌大招按钮:流光紫金尊享特效 */
+.dock-float .skill.accent {
+  background: linear-gradient(135deg, rgba(112, 72, 232, 0.52) 0%, rgba(240, 140, 0, 0.36) 100%) !important;
+  border: 1.5px solid rgba(255, 212, 59, 0.68) !important;
+  box-shadow: 0 8px 22px rgba(112, 72, 232, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+.dock-float .skill.accent:not(:disabled) {
+  animation: ultReadyGlow 2.4s ease-in-out infinite;
+}
+@keyframes ultReadyGlow {
+  0%, 100% { box-shadow: 0 8px 22px rgba(112, 72, 232, 0.38), 0 0 0 0 rgba(255, 212, 59, 0.3); }
+  50% { box-shadow: 0 10px 28px rgba(112, 72, 232, 0.52), 0 0 18px 2px rgba(255, 212, 59, 0.42); }
+}
+
+/* 语音作答按钮:天蓝通透水晶质感 */
+.dock-float .skill.mic {
+  background: linear-gradient(135deg, rgba(34, 139, 230, 0.42) 0%, rgba(16, 152, 173, 0.34) 100%) !important;
+  border: 1.5px solid rgba(116, 192, 252, 0.62) !important;
+}
+.dock-float .skill.mic.on {
+  background: linear-gradient(135deg, rgba(250, 82, 82, 0.62) 0%, rgba(240, 140, 0, 0.5) 100%) !important;
+  border-color: #ffd43b !important;
+}
+
+/* 5. 顶部战斗 HUD 与 怪物血条同步升级为鎏金黑曜质感 */
+.battle-fullscreen .hud-float {
+  background: linear-gradient(90deg, rgba(12, 16, 38, 0.68) 0%, rgba(18, 24, 54, 0.52) 50%, rgba(12, 16, 38, 0.68) 100%);
+  border: 1px solid rgba(255, 224, 130, 0.32);
+  box-shadow: 0 10px 28px rgba(4, 8, 22, 0.35);
+}
+.battle-fullscreen .foe-hp-row {
+  background: rgba(12, 16, 38, 0.64);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  padding: 4px 10px;
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+}
+.battle-fullscreen .foe-hp-row .hp-label,
+.battle-fullscreen .foe-hp-row .hp-num { color: #fff; }
+
+@media (max-width: 760px) {
+  .battle-fullscreen .arena-stage { padding: 0 4% 210px; }
+  .fighter-dais { width: 120px; height: 26px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-float .skill.accent:not(:disabled) { animation: none !important; }
+}
