@@ -1,5 +1,5 @@
 // 界面公共部件:挂载与事件绑定、弹窗、提示、角色说话、顶部导航栏。
-import { ctx, go, now, store, band } from './ctx.js';
+import { ctx, go, now, store, band, onNavigate } from './ctx.js';
 import { icon } from './icons.js';
 import { portrait } from './art.js';
 import { say, logDialogue, CHARACTERS } from './companion.js';
@@ -13,6 +13,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const app = () => document.getElementById('app');
 
 export function mount(html, handlers = {}) {
+  clearTypeTimers();
   const root = app();
   root.innerHTML = html;
   bind(root, handlers);
@@ -144,6 +145,20 @@ export function confirmBox({ title, body, ok = '确定', cancel = '再想想', d
 
 const talkTokens = {};
 const typeTimers = {};
+
+function clearTypeTimers() {
+  for (const k of Object.keys(typeTimers)) {
+    if (typeTimers[k]) {
+      clearInterval(typeTimers[k]);
+      typeTimers[k] = null;
+    }
+  }
+}
+
+onNavigate(() => {
+  clearTypeTimers();
+  closeModal();
+});
 
 function shouldTypewrite() {
   if (typeof window === 'undefined') return false;

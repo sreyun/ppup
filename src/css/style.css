@@ -83,7 +83,7 @@ input:focus, select:focus { border-color: var(--primary); outline: none; box-sha
 .chip-btn.sm { min-height: 36px; font-size: 13px; padding: 4px 12px; }
 .chip-btn.on { background: var(--primary); border-color: var(--primary); color: #fff; }
 .chips.big .chip-btn { min-height: 48px; font-size: 17px; padding: 8px 20px; }
-.tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: #efede6; color: var(--ink-2); white-space: nowrap; }
+.tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: #efede6; color: var(--ink-2); white-space: nowrap; flex-shrink: 0; }
 .tag.accent { background: var(--gold-2); color: #9a5b00; }
 .tag.hot { background: var(--warn-2); color: #b54708; }
 .tag.ok { background: var(--ok-2); color: #1f7a52; }

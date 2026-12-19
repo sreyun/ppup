@@ -133,6 +133,7 @@ function courseOfSafe(s) {
 }
 
 function render() {
+  const s = ctx.save;
   const cs = cloudSnapshot();
   if (!cs.configLoaded && !gateScreen.pending) {
     gateScreen.pending = true;

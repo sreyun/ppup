@@ -12,6 +12,7 @@ function render(reason) {
   stopSpeaking();
   const s = ctx.save;
   ctx.session.closed = true;
+  ctx.session.closeReason = reason || 'self';
   const t = now();
   const learned = Object.values(s.mastery).filter((m) => m.last && dayKey(m.last) === dayKey(t)).length;
   const line = reason === 'window' ? say(s, 'tutor', 'out_of_window', { n: s.settings.windowStart }, t) : say(s, 'tutor', 'closing', { n: learned }, t);
@@ -47,6 +48,7 @@ function render(reason) {
         }
         ctx.session.activeMs = 0;
         ctx.session.closed = false;
+        ctx.session.closeReason = null;
         ctx.session.lastTick = now();
         go('hub');
       },

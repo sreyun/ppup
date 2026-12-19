@@ -39,7 +39,7 @@ const TABS = [
   ['model', '模型配置', 'sparkle'],
   ['data', '年级与数据', 'settings'],
 ];
-const SUBJECT_NAME = { math: '数学', chn: '语文', eng: '英语', poem: '古诗词' };
+const SUBJECT_NAME = { math: '数学', chn: '语文', eng: '英语', poem: '古诗词', ext: '综合拓展' };
 
 register('parentGate', (nextScreen = 'parent') => {
   stopSpeaking();
@@ -538,7 +538,15 @@ function render() {
       </div>
     </div>`,
     {
-      back: () => (ctx.session.closed && !ctx.session.timeUp ? go('closing', 'self') : go('hub')),
+      back: () => {
+        ctx.session.lastTick = now();
+        if (ctx.session.closed && ctx.session.closeReason === 'self' && !ctx.session.timeUp) {
+          return go('closing', 'self');
+        }
+        ctx.session.closed = false;
+        ctx.session.closeReason = null;
+        return go('hub');
+      },
       tab: async (el) => {
         const next = el.dataset.t;
         ctx.parentTab = next;
@@ -568,7 +576,10 @@ function render() {
         st.windowStart = Number(document.getElementById('ws').value);
         st.windowEnd = Number(document.getElementById('we').value);
         ctx.session.timeUp = false;
-        if (s.daily.minutes < st.dailyMinutes) ctx.session.closed = false;
+        if (s.daily.minutes < st.dailyMinutes) {
+          ctx.session.closed = false;
+          ctx.session.closeReason = null;
+        }
         store();
         toast('已保存', 'ok');
       },
@@ -577,6 +588,7 @@ function render() {
         ctx.session.activeMs = Math.max(0, (s.settings.sessionMinutes - 10) * 60000);
         ctx.session.timeUp = false;
         ctx.session.closed = false;
+        ctx.session.closeReason = null;
         store();
         toast('今天可以再学 10 分钟', 'ok');
         render();
@@ -836,6 +848,7 @@ function render() {
                 ctx.session.activeMs = 0;
                 ctx.session.timeUp = false;
                 ctx.session.closed = false;
+                ctx.session.closeReason = null;
                 ctx.session.lastTick = now();
                 ctx.cloudNotice = `已下载云端第 ${remote.rev} 版存档,本机进度已更新。`;
                 toast('已下载云端存档', 'ok');

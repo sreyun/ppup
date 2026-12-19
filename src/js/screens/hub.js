@@ -48,7 +48,7 @@ function heroCard(t) {
   const cls = E.CLASSES[s.profile.classId];
   const canSwitch = E.canSwitchClass(s, t);
   const wp = E.ITEMS.find((i) => i.id === s.equipped.weapon);
-  const atk = E.attackPower(s);
+  const atk = E.heroAttack(s);
   return `<section class="panel hero-showcase">
     <div class="hero-show-art">${heroArt(s.profile.classId, { skinColor: skinColor() })}</div>
     <div class="hero-show-info">
