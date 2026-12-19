@@ -89,7 +89,7 @@ function render(res, b) {
       <div class="stage-vignette"></div>
       ${appBar('')}
       <main class="page narrow result sub-world">
-        <section class="result-hero ${copy.kind}" data-outcome="${outcomeAttr}" style="--rc:${b.region.color}">
+        <section class="result-hero ${copy.kind}" data-outcome="${outcomeAttr}" style="--rc:${(b.region && b.region.color) || '#3b5bdb'}">
           ${confetti}
           ${heroBadge}
           ${b.review ? '' : `<div class="big-stars">${stars(res.stars)}</div>`}

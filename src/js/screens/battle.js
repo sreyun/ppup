@@ -5,7 +5,8 @@ import { mount, bind, esc, toast, closeModal, talk, compose, scriptLine, sleep, 
 import { icon } from '../icons.js';
 import { portrait, hero3D, monster3D, sceneBackdrop, clockFace, shapeFigure, fractionFigure, itemsFigure, angleFigure, barsFigure } from '../art.js';
 import { createVfxStage } from '../vfx.js';
-import { mountBattle3D } from '../three3d.js';
+let three3dP = null;
+const loadThree3D = () => three3dP || (three3dP = import('../three3d.js'));
 import { kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import * as C from '../combat.js';
@@ -27,8 +28,13 @@ const REGION_INTRO = {
 const alive = (b) => ctx.battle === b && ctx.screen === 'battle';
 let battleVfx = null;
 let battle3D = null;
+let battleChromeRo = null;
 
 function destroyBattleVfx() {
+  if (battleChromeRo) {
+    battleChromeRo.disconnect();
+    battleChromeRo = null;
+  }
   if (battleVfx) {
     battleVfx.destroy();
     battleVfx = null;
@@ -67,7 +73,8 @@ function setQuestionOpen(open) {
   const root = document.getElementById('battleRoot');
   if (root) root.dataset.qOpen = open ? 'true' : 'false';
   const peek = document.getElementById('qResumeBtn');
-  if (peek) peek.hidden = !!open || !(ctx.battle && ctx.battle.q);
+  const b = ctx.battle;
+  if (peek) peek.hidden = !!open || !(b && b.q && !b.locked);
 }
 
 function frame() {
@@ -149,21 +156,39 @@ function frame() {
   renderStatus();
   renderTurn();
   destroyBattleVfx();
+  const rootEl = document.getElementById('battleRoot');
+  const chromeEl = rootEl && rootEl.querySelector('.battle-bottom-chrome');
+  if (rootEl && chromeEl && typeof ResizeObserver === 'function') {
+    const syncChrome = () => {
+      const h = Math.ceil(chromeEl.getBoundingClientRect().height || 156);
+      rootEl.style.setProperty('--bottom-chrome-h', `${h}px`);
+    };
+    syncChrome();
+    battleChromeRo = new ResizeObserver(syncChrome);
+    battleChromeRo.observe(chromeEl);
+  }
   const wp = E.equippedWeapon(s);
   const activeSkin = E.ITEMS.find((i) => i.id === s.equipped.skin && i.kind === 'skin') || null;
   const b3Canvas = document.getElementById('battle3DCanvas');
   const arenaEl = document.getElementById('arena');
   if (b3Canvas) {
     const curM = C.activeMonster(b);
-    battle3D = mountBattle3D(b3Canvas, {
+    const snap = {
       classId: s.profile.classId,
       gender: E.heroGender(s),
       skin: activeSkin,
       weapon: wp,
       regionId: b.region.id,
       boss: !!(curM ? curM.boss : b.isBoss),
-    });
-    if (arenaEl) arenaEl.classList.toggle('webgl-active', !!battle3D.active);
+    };
+    loadThree3D()
+      .then((m) => {
+        if (!alive(b) || !b3Canvas.isConnected) return;
+        if (battle3D) battle3D.destroy();
+        battle3D = m.mountBattle3D(b3Canvas, snap);
+        if (arenaEl && arenaEl.isConnected) arenaEl.classList.toggle('webgl-active', !!battle3D.active);
+      })
+      .catch(() => {});
   }
   const canvas = document.getElementById('vfxCanvas');
   battleVfx = createVfxStage(canvas, { themeColor: (wp && wp.fxColor) || b.region.color || '#ffd43b', ambientCount: 24 });
@@ -1224,6 +1249,7 @@ function onKeyDown(e) {
   if (ctx.screen !== 'battle') return;
   const b = ctx.battle;
   if (!b || !b.q || b.locked || e.repeat) return;
+  if (document.getElementById('battleRoot')?.dataset.qOpen !== 'true') return;
   if (document.querySelector('.modal-mask')) return;
   const tag = (e.target && e.target.tagName) || '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;

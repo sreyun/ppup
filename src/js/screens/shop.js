@@ -5,7 +5,8 @@ import { mount, esc, toast, confirmBox, appBar, appBarHandlers, bar, skinColor }
 import { icon } from '../icons.js';
 import { portrait, hero3D, weaponSvg, homePropSvg, sceneBackdrop } from '../art.js';
 import { createVfxStage } from '../vfx.js';
-import { mountShopHero3D, mountHome3D } from '../three3d.js';
+let three3dP = null;
+const loadThree3D = () => three3dP || (three3dP = import('../three3d.js'));
 import { sfx } from '../sfx.js';
 import * as E from '../engine.js';
 
@@ -39,8 +40,13 @@ let shopState = { rarity: '全部', previewSkin: null, previewWeapon: null, prev
 let shopVfx = null;
 let shopHeroCtrl = null;
 let homeRoomCtrl = null;
+let shopSlashTimer = null;
 
 function destroyShopVfx() {
+  if (shopSlashTimer) {
+    clearTimeout(shopSlashTimer);
+    shopSlashTimer = null;
+  }
   if (shopVfx) {
     shopVfx.destroy();
     shopVfx = null;
@@ -397,38 +403,54 @@ function render() {
     },
   );
   destroyShopVfx();
+  const shouldSlash = shopState.fxTick > 0;
+  shopState.fxTick = 0;
   const pvWp = shopState.previewWeapon ? E.ITEMS.find((i) => i.id === shopState.previewWeapon) : E.equippedWeapon(s);
   const pvSkin = shopState.previewSkin
     ? E.ITEMS.find((i) => i.id === shopState.previewSkin && i.kind === 'skin')
     : E.ITEMS.find((i) => i.id === s.equipped.skin && i.kind === 'skin') || null;
   const hero3dCanvas = document.getElementById('shopHero3D');
-  if (hero3dCanvas) {
-    shopHeroCtrl = mountShopHero3D(hero3dCanvas, {
+  const home3dCanvas = document.getElementById('homeRoom3D');
+  if (hero3dCanvas || home3dCanvas) {
+    const heroOpts = {
       classId: s.profile.classId,
       gender: E.heroGender(s),
       skin: pvSkin,
       weapon: pvWp,
-      playSlash: shopState.fxTick > 0,
-    });
-    const vp = document.getElementById('shopHeroViewport');
-    if (vp) vp.classList.toggle('webgl-active', !!shopHeroCtrl.active);
-  }
-  const home3dCanvas = document.getElementById('homeRoom3D');
-  if (home3dCanvas) {
-    homeRoomCtrl = mountHome3D(home3dCanvas, {
+      playSlash: shouldSlash,
+    };
+    const homeOpts = {
       ownedIds: [...owned.keys()],
       previewId: shopState.previewHome,
-    });
-    const hvp = document.getElementById('homeRoomViewport');
-    if (hvp) hvp.classList.toggle('webgl-active', !!homeRoomCtrl.active);
+    };
+    loadThree3D()
+      .then((m) => {
+        if (ctx.screen !== 'shop') return;
+        if (hero3dCanvas && hero3dCanvas.isConnected) {
+          if (shopHeroCtrl) shopHeroCtrl.destroy();
+          shopHeroCtrl = m.mountShopHero3D(hero3dCanvas, heroOpts);
+          const vp = document.getElementById('shopHeroViewport');
+          if (vp) vp.classList.toggle('webgl-active', !!shopHeroCtrl.active);
+        }
+        if (home3dCanvas && home3dCanvas.isConnected) {
+          if (homeRoomCtrl) homeRoomCtrl.destroy();
+          homeRoomCtrl = m.mountHome3D(home3dCanvas, homeOpts);
+          const hvp = document.getElementById('homeRoomViewport');
+          if (hvp) hvp.classList.toggle('webgl-active', !!homeRoomCtrl.active);
+        }
+      })
+      .catch(() => {});
   }
   const vCanvas = document.getElementById('shopVfxCanvas');
   if (vCanvas) {
     const fxCol = (pvWp && pvWp.fxColor) || (pvSkin && pvSkin.color) || '#ffd43b';
     shopVfx = createVfxStage(vCanvas, { themeColor: fxCol, ambientCount: 16 });
-    if (shopState.fxTick > 0) {
+    if (shouldSlash) {
       const r = vCanvas.getBoundingClientRect();
-      setTimeout(() => shopVfx && shopVfx.slash(r.width * 0.54, r.height * 0.45, { col: fxCol, crit: true }), 80);
+      shopSlashTimer = setTimeout(() => {
+        shopSlashTimer = null;
+        if (shopVfx) shopVfx.slash(r.width * 0.54, r.height * 0.45, { col: fxCol, crit: true });
+      }, 80);
     }
   }
 }

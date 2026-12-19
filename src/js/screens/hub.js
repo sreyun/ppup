@@ -1,5 +1,5 @@
 // 主城(闯关地图):左侧“今天”面板(英雄展示与换职、导师问候、三个小目标、今日学习),右侧区域主题画卷与关卡路线。
-import { ctx, go, register, now, store, band } from '../ctx.js';
+import { ctx, go, register, onNavigate, now, store, band } from '../ctx.js';
 import { mount, esc, talk, scriptLine, appBar, appBarHandlers, stars, bar, modal, closeModal, toast, skinColor } from '../ui.js';
 import { sfx } from '../sfx.js';
 import { icon, REGION_ICON } from '../icons.js';
@@ -18,6 +18,10 @@ function destroyHubVfx() {
     hubVfx = null;
   }
 }
+
+onNavigate((next) => {
+  if (next !== 'hub') destroyHubVfx();
+});
 
 function inWindow(t) {
   const s = ctx.save.settings;

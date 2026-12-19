@@ -1,5 +1,5 @@
 // 星光擂台:全服/分年级实时排名 + 多人在线互动 1v1 KO 对战(支持好友房间号、真人自动匹配、实时互动表情与弹窗答题)
-import { ctx, go, register, now, store } from '../ctx.js';
+import { ctx, go, register, onNavigate, now, store } from '../ctx.js';
 import { mount, esc, toast, appBar, appBarHandlers } from '../ui.js';
 import { icon } from '../icons.js';
 import { portrait, sceneBackdrop } from '../art.js';
@@ -10,7 +10,6 @@ import { makeRng } from '../util.js';
 import { listChildren, getActiveChildId } from '../state.js';
 import {
   cloudSnapshot,
-  pushChildSave,
   fetchLeaderboard,
   arenaMatch,
   arenaRoomState,
@@ -37,6 +36,7 @@ let st = {
   busy: false,
   lastFx: '',
   pollTimer: null,
+  nextTimer: null,
 };
 
 function stopPoll() {
@@ -44,6 +44,51 @@ function stopPoll() {
     clearInterval(st.pollTimer);
     st.pollTimer = null;
   }
+  if (st.nextTimer) {
+    clearTimeout(st.nextTimer);
+    st.nextTimer = null;
+  }
+}
+
+onNavigate((next) => {
+  if (next !== 'arena') {
+    stopPoll();
+    st.busy = false;
+  }
+});
+
+function formatNum(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  return String(Math.round(n * 1000) / 1000);
+}
+
+function buildInputOptions(answer, rng) {
+  const ansStr = formatNum(answer);
+  const num = Number(answer);
+  const vals = new Set([ansStr]);
+  if (Number.isFinite(num)) {
+    const step = Number.isInteger(num) ? 1 : 0.1;
+    const offsets = [step, -step, step * 2, step * 3, -step * 2, step * 4, step * 5];
+    for (const d of offsets) {
+      if (vals.size >= 4) break;
+      const cand = Math.round((num + d) * 1000) / 1000;
+      if (cand >= 0 || num < 0) vals.add(formatNum(cand));
+    }
+    let extra = 1;
+    while (vals.size < 4) {
+      vals.add(formatNum(num + extra * step * 6));
+      extra += 1;
+    }
+  } else {
+    while (vals.size < 4) vals.add(`${ansStr}${vals.size}`);
+  }
+  const arr = [...vals];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
 }
 
 function buildDuelQuestions(save, seed, count = 5) {
@@ -52,11 +97,17 @@ function buildDuelQuestions(save, seed, count = 5) {
   const kps = content.KNOWLEDGE_POINTS.map((k) => k.id);
   const used = new Set();
   const out = [];
-  for (let i = 0; i < count; i++) {
+  let guard = 0;
+  while (out.length < count && guard < count * 8) {
+    guard += 1;
     const kp = kps[Math.floor(rng() * kps.length)];
-    const q = E.pickQuestion(save, kp, 2 + (i % 3), used, rng, now());
-    if (q) {
-      used.add(q.id);
+    const q = E.pickQuestion(save, kp, 2 + (out.length % 3), used, rng, now());
+    if (!q || q.type === 'multi') continue;
+    used.add(q.id);
+    if (q.stem) used.add(q.stem);
+    if (q.type !== 'choice') {
+      out.push({ ...q, _koOpts: buildInputOptions(q.answer, rng) });
+    } else {
       out.push(q);
     }
   }
@@ -191,6 +242,7 @@ function renderRankView() {
 }
 
 function renderDuelStage() {
+  const s = ctx.save;
   const r = st.room;
   const me = r.players.find((p) => p.key === st.myKey) || r.players[0];
   const foe = r.players.find((p) => p.key !== me.key) || null;
@@ -208,10 +260,10 @@ function renderDuelStage() {
     const opts =
       q.type === 'choice'
         ? `<div class="options">${q.options.map((o, i) => `<button class="opt" data-act="koOpt" data-i="${i}" ${st.busy ? 'disabled' : ''}><span class="opt-key">${'ABCD'[i]}</span><span class="opt-text">${esc(o)}</span></button>`).join('')}</div>`
-        : `<div class="options">${[q.answer, Number(q.answer) + 1, Math.max(0, Number(q.answer) - 1), Number(q.answer) + 2]
+        : `<div class="options">${(q._koOpts || [q.answer])
             .map((v, i) => `<button class="opt" data-act="koOpt" data-val="${esc(v)}" ${st.busy ? 'disabled' : ''}><span class="opt-key">${'ABCD'[i]}</span><span class="opt-text">${esc(v)}</span></button>`)
             .join('')}</div>`;
-    qHtml = `<div class="q-modal-backdrop">
+    qHtml = `<div class="q-modal-backdrop" role="dialog" aria-modal="true" aria-label="KO 答题弹窗">
       <div class="q-modal-sheet">
         <section class="qcard qcard-modal">
           <div class="q-meta">
@@ -257,7 +309,7 @@ function renderDuelStage() {
       <header class="hud hud-float">
         <button class="icon-btn glass-btn" data-act="leaveDuel" title="退出擂台">${icon('back')}</button>
         <div class="hud-title"><span class="eyebrow">星光在线 KO 擂台 · 房间 ${esc(r.code)}</span><b>${esc(me.nickname)} VS ${esc(foe ? foe.nickname : '等待对手')}</b></div>
-        ${!st.qOpen && q ? `<button class="btn primary sm" data-act="koOpen">${icon('book', { size: 14 })}回到题目</button>` : ''}
+        ${!st.qOpen && q ? `<button class="btn primary sm q-resume-btn" data-act="koOpen">${icon('book', { size: 14 })}回到题目</button>` : ''}
       </header>
 
       <div class="ko-stage">
@@ -432,7 +484,9 @@ function render() {
           }
         }
         render();
-        setTimeout(() => {
+        if (st.nextTimer) clearTimeout(st.nextTimer);
+        st.nextTimer = setTimeout(() => {
+          st.nextTimer = null;
           st.busy = false;
           if (ctx.screen === 'arena' && st.room && st.room.status === 'playing') {
             st.qStart = now();
@@ -482,8 +536,6 @@ async function startMatch({ code = '', createOnly = false } = {}) {
     return startLocalBotDuel();
   }
   const cid = getActiveChildId();
-  // 先把当前孩子存档静默同步到云端,确保昵称与等级最新
-  pushChildSave(cid, ctx.save, { force: true }).catch(() => {});
   try {
     const out = await arenaMatch({
       childId: cid,
@@ -518,6 +570,7 @@ register('arena', () => {
   st.room = null;
   st.localDuel = null;
   st.qOpen = false;
+  st.busy = false;
   render();
   loadRank(true);
 });

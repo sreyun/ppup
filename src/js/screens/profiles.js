@@ -152,9 +152,25 @@ function render() {
           const loaded = setActiveChild(id, now());
           if (!loaded) return toast('读取档案失败', 'warn');
           ctx.save = loaded;
-          // 已登录云端时静默把最新本机进度同步到该子女槽位
+          // 已登录云端时安全同步:若云端更新则拉取,否则按 baseRev 上传(避免旧设备误覆盖云端进度)
           if (cloudSnapshot().loggedIn) {
-            pushChildSave(id, loaded, { force: true }).catch(() => {});
+            const rc = cloudChildren.find((c) => c.id === id);
+            if (rc && (rc.updatedAt || 0) > (loaded.updatedAt || 0)) {
+              try {
+                const remote = await pullChildSave(id);
+                const incoming = validateCloudSave(remote.save);
+                if (incoming) {
+                  incoming.childId = id;
+                  ensureDaily(incoming, now());
+                  upsertChild(incoming, id);
+                  ctx.save = incoming;
+                }
+              } catch (_) {
+                // 网络异常时仍允许使用本地档案
+              }
+            } else {
+              pushChildSave(id, loaded, { baseRev: rc ? rc.rev : 0 }).catch(() => {});
+            }
           }
         }
         ctx.hubRegion = null;

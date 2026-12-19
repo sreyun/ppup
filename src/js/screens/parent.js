@@ -560,7 +560,12 @@ function render() {
         if (!nextSave) return;
         ctx.save = nextSave;
         ctx.hubRegion = null;
+        ctx.session.activeMs = 0;
+        ctx.session.timeUp = false;
+        ctx.session.closed = false;
+        ctx.session.closeReason = null;
         ctx.session.greeted = false;
+        ctx.session.lastTick = now();
         toast(`已切换到 ${nextSave.profile.nickname} 的档案`, 'ok');
         render();
       },
@@ -593,13 +598,14 @@ function render() {
         st.dailyMinutes = Number(document.getElementById('dm').value);
         st.windowStart = Number(document.getElementById('ws').value);
         st.windowEnd = Number(document.getElementById('we').value);
-        ctx.session.timeUp = false;
-        if (s.daily.minutes < st.dailyMinutes) {
+        ctx.session.timeUp = s.daily.minutes >= st.dailyMinutes;
+        if (!ctx.session.timeUp) {
           ctx.session.closed = false;
           ctx.session.closeReason = null;
         }
         store();
         toast('已保存', 'ok');
+        render();
       },
       extend: () => {
         s.settings.dailyMinutes = Math.max(s.settings.dailyMinutes, Math.round(s.daily.minutes)) + 10;

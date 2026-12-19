@@ -3270,3 +3270,61 @@ body.band-low .passage-body { font-size: 18px; line-height: 1.95; }
 .full-arena .vfx-canvas {
   z-index: 8;
 }
+
+/* ============== v2.2 移动端安全区、暗夜对比度与稀有度徽章修复 ============== */
+.battle-fullscreen .q-modal-backdrop {
+  bottom: calc(var(--bottom-chrome-h, 158px) + 10px) !important;
+}
+.qcard-modal {
+  background: rgba(10, 15, 36, 0.78) !important;
+  border: 1.5px solid rgba(255, 224, 130, 0.36) !important;
+}
+.qcard-modal .kp {
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+.qcard-modal .key {
+  background: rgba(255, 255, 255, 0.16) !important;
+  color: #fff !important;
+}
+.q-meta-r {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.q-meta-r .btn {
+  white-space: nowrap;
+}
+.q-resume-btn {
+  white-space: nowrap;
+  flex: none;
+}
+
+/* 暗夜琉璃对比度与商城稀有度徽章恢复 */
+.hub-stage .goal-num { color: #ffe066 !important; }
+.hub-stage .goals li.done .goal-txt { color: rgba(255, 252, 240, 0.72) !important; }
+.sub-stage .wb-top .kp { color: #ffe066 !important; }
+.onboard-stage .grade-num { color: #ffe066 !important; }
+.stage-fullscreen .tag.r-common { background: rgba(148, 163, 184, 0.24) !important; color: #e2e8f0 !important; border-color: rgba(148, 163, 184, 0.45) !important; }
+.stage-fullscreen .tag.r-fine { background: rgba(34, 197, 94, 0.22) !important; color: #86efac !important; border-color: rgba(74, 222, 128, 0.45) !important; }
+.stage-fullscreen .tag.r-rare { background: rgba(56, 189, 248, 0.22) !important; color: #7dd3fc !important; border-color: rgba(56, 189, 248, 0.5) !important; }
+.stage-fullscreen .tag.r-epic { background: rgba(168, 85, 247, 0.26) !important; color: #e9d5ff !important; border-color: rgba(192, 132, 252, 0.55) !important; }
+.stage-fullscreen .tag.r-legend { background: linear-gradient(135deg, rgba(250, 204, 21, 0.34), rgba(249, 115, 22, 0.34)) !important; color: #fef08a !important; border-color: rgba(250, 204, 21, 0.7) !important; }
+
+@media (max-width: 640px) {
+  .full-arena.webgl-active .hero-wrap,
+  .full-arena.webgl-active .foe-art {
+    min-width: 118px;
+    min-height: 140px;
+  }
+  .q-main {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .battle-fullscreen .battle-talk-float {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+  }
+  .battle-fullscreen .turn-badge {
+    top: 86px;
+  }
+}

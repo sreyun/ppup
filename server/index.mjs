@@ -95,6 +95,8 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     accountSec: createLimiter({ max: Number(env.RATE_ACCOUNT_SEC || 10), windowMs: 600000 }),
     tutor: createLimiter({ max: 6, windowMs: 60000 }),
     write: createLimiter({ max: 60, windowMs: 60000 }),
+    arena: createLimiter({ max: 120, windowMs: 60000 }),
+    leaderboard: createLimiter({ max: 30, windowMs: 60000 }),
     modelProbe: createLimiter({ max: Number(env.RATE_MODEL_PROBE || 20), windowMs: 60000 }),
   };
 
@@ -197,7 +199,9 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
   }
 
   function validSave(s) {
-    return s && typeof s === 'object' && !Array.isArray(s) && typeof s.version === 'number' && s.profile && typeof s.profile === 'object';
+    if (!s || typeof s !== 'object' || Array.isArray(s) || typeof s.version !== 'number' || !s.profile || typeof s.profile !== 'object') return false;
+    if (s.profile.nickname !== undefined && (typeof s.profile.nickname !== 'string' || s.profile.nickname.length > 48)) return false;
+    return true;
   }
 
   // ---------- 多子女在线档案辅助 ----------
@@ -206,22 +210,39 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
   const validChildId = (id) => /^[a-zA-Z0-9_-]{1,32}$/.test(String(id || ''));
 
   // ---------- 全服在线排行榜 & 多人实时 KO 擂台 ----------
-  const arenaRooms = new Map(); // roomId -> { id, code, grade, status, createdAt, updatedAt, seed, players: [{ key, fid, childId, nickname, grade, classId, level, hp, score, combo, idx, finished, isBot }], emotes: [] }
+  const arenaRooms = new Map();
   const ARENA_EMOTES = ['加油!', '接招吧!', '你好厉害!', '一起进步!', '差点就赢了!', '握手言和!'];
   const ARENA_ROOM_TTL = 15 * 60 * 1000;
+  const MAX_ARENA_ROOMS = 500;
+  const LEADERBOARD_TTL = 15 * 1000;
+  const leaderboardCache = new Map(); // grade -> { at, list }
+
+  function invalidateLeaderboard() {
+    leaderboardCache.clear();
+  }
 
   function pruneArenaRooms(t) {
     for (const [id, r] of arenaRooms) {
       if (t - (r.updatedAt || r.createdAt) > ARENA_ROOM_TTL) arenaRooms.delete(id);
     }
+    while (arenaRooms.size >= MAX_ARENA_ROOMS) {
+      const oldest = arenaRooms.keys().next().value;
+      if (!oldest) break;
+      arenaRooms.delete(oldest);
+    }
   }
 
   function makeRoomCode() {
-    for (let i = 0; i < 20; i++) {
+    const used = new Set([...arenaRooms.values()].filter((r) => r.status === 'waiting').map((r) => r.code));
+    for (let i = 0; i < 40; i++) {
       const code = String(1000 + Math.floor(Math.random() * 9000));
-      if (![...arenaRooms.values()].some((r) => r.code === code && r.status === 'waiting')) return code;
+      if (!used.has(code)) return code;
     }
-    return String(1000 + Math.floor(Math.random() * 9000));
+    for (let n = 1000; n <= 9999; n++) {
+      const code = String(n);
+      if (!used.has(code)) return code;
+    }
+    throw new HttpError(503, 'arena_full', '擂台房间太火爆了,请稍后再试');
   }
 
   function arenaPlayerView(p) {
@@ -273,6 +294,9 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
   }
 
   async function buildLeaderboard(gradeFilter, t) {
+    const key = gradeFilter || 0;
+    const hit = leaderboardCache.get(key);
+    if (hit && t - hit.at < LEADERBOARD_TTL) return hit.list;
     const ids = await store.listFamilyIds();
     const rows = [];
     for (const fid of ids) {
@@ -304,7 +328,9 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       }
     }
     rows.sort((a, b) => b.rankScore - a.rankScore || b.koWins - a.koWins || b.stars - a.stars);
-    return rows.slice(0, 50).map((r, i) => ({ rank: i + 1, ...r }));
+    const list = rows.slice(0, 50).map((r, i) => ({ rank: i + 1, ...r }));
+    leaderboardCache.set(key, { at: t, list });
+    return list;
   }
 
   function childrenMap(fam) {
@@ -333,7 +359,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     const totalStars = Object.values(s.stages || {}).reduce((acc, x) => acc + ((x && Number(x.stars)) || 0), 0);
     return {
       id: entry.id,
-      nickname: String(p.nickname || '小守护者'),
+      nickname: String(p.nickname || '小守护者').trim().slice(0, 16) || '小守护者',
       grade: Number(p.grade) || 1,
       term: String(p.term || '上'),
       classId: String(p.classId || 'sword'),
@@ -426,6 +452,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       });
       if (conflict) throw Object.assign(new HttpError(409, 'conflict', '云端有更新的进度'), { extra: { rev: conflict.rev, updatedAt: conflict.saveUpdatedAt } });
       if (!next) throw new HttpError(401, 'unauthorized', '账号已不存在');
+      invalidateLeaderboard();
       return { rev: next.rev, updatedAt: next.saveUpdatedAt };
     },
 
@@ -479,6 +506,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
           updatedAt: t,
           onlineAt: t,
           cheers: existing && Array.isArray(existing.cheers) ? existing.cheers : [],
+          ...(existing && existing.ko ? { ko: existing.ko } : {}),
           save: b.save,
         };
         const nextMap = { ...map, [cid]: updated };
@@ -494,6 +522,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       if (conflict) throw Object.assign(new HttpError(409, 'conflict', '云端有这位孩子更新的进度'), { extra: { rev: conflict.rev, updatedAt: conflict.updatedAt } });
       if (!next) throw new HttpError(401, 'unauthorized', '账号已不存在');
       const saved = next.children[cid];
+      invalidateLeaderboard();
       return { childId: cid, rev: saved.rev, updatedAt: saved.updatedAt, summary: childSummary(saved, t) };
     },
 
@@ -517,11 +546,13 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
           ...cur,
           children: nextMap,
           save: remaining.length ? remaining[0].save : null,
+          rev: (cur.rev || 0) + 1,
           saveUpdatedAt: remaining.length ? remaining[0].updatedAt : 0,
         };
       });
       if (notFound) throw new HttpError(404, 'child_not_found', '找不到这位孩子的档案');
       if (!next) throw new HttpError(401, 'unauthorized', '账号已不存在');
+      invalidateLeaderboard();
       return { deleted: true, childId: cid };
     },
 
@@ -551,6 +582,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
 
     // ---------- 全服在线排行榜 & 多人实时 KO 擂台接口 ----------
     'GET /api/arena/leaderboard': async (req) => {
+      if (!limits.leaderboard.take(clientIp(req), now())) throw new HttpError(429, 'rate_limited', '刷新太频繁啦,稍等一下再看榜单');
       const u = new URL(req.url, 'http://x');
       const g = Number(u.searchParams.get('grade')) || 0;
       const list = await buildLeaderboard(g >= 1 && g <= 5 ? g : 0, now());
@@ -560,6 +592,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     'POST /api/arena/match': async (req) => {
       const fam = await auth(req);
       const t = now();
+      if (!limits.arena.take(fam.id, t)) throw new HttpError(429, 'rate_limited', '操作太快啦,稍等片刻');
       pruneArenaRooms(t);
       const b = await readBody(req);
       const cid = String(b.childId || 'primary');
@@ -640,12 +673,14 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     },
 
     'POST /api/arena/room/state': async (req) => {
-      await auth(req);
+      const fam = await auth(req);
       const t = now();
+      if (!limits.arena.take(fam.id, t)) throw new HttpError(429, 'rate_limited', '请求太频繁');
       pruneArenaRooms(t);
       const b = await readBody(req);
       const room = arenaRooms.get(String(b.roomId || ''));
       if (!room) throw new HttpError(404, 'room_not_found', '擂台房间已结束');
+      if (!room.players.some((p) => p.fid === fam.id)) throw new HttpError(403, 'not_in_room', '你不在这个擂台里');
       return { room: arenaRoomView(room) };
     },
 
@@ -683,14 +718,14 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     'POST /api/arena/room/answer': async (req) => {
       const fam = await auth(req);
       const t = now();
+      if (!limits.arena.take(fam.id, t)) throw new HttpError(429, 'rate_limited', '提交太快啦');
       const b = await readBody(req);
       const room = arenaRooms.get(String(b.roomId || ''));
       if (!room) throw new HttpError(404, 'room_not_found', '擂台房间已结束');
       const cid = String(b.childId || 'primary');
-      const playerKey = `${fam.id.slice(0, 8)}:${cid}`;
-      const me = room.players.find((p) => p.key === playerKey);
-      const foe = room.players.find((p) => p.key !== playerKey);
-      if (!me || !foe) throw new HttpError(400, 'not_in_room', '你不在这个擂台里');
+      const me = room.players.find((p) => p.fid === fam.id && p.childId === cid);
+      const foe = me ? room.players.find((p) => p !== me) : null;
+      if (!me || !foe) throw new HttpError(403, 'not_in_room', '你不在这个擂台里');
       if (room.status !== 'playing') return { room: arenaRoomView(room), dmg: 0, botDmg: 0 };
 
       const correct = !!b.correct;
@@ -730,19 +765,25 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       // 对局结束时自动把 KO 战绩记入双方家庭档案,实时刷新全服排名
       if (room.status === 'finished' && !room.recorded) {
         room.recorded = true;
-        for (const p of room.players) {
-          if (p.isBot || !p.fid) continue;
-          const won = room.winnerKey === p.key;
-          const draw = room.winnerKey === 'draw';
-          const addPts = won ? 30 : draw ? 15 : 8;
-          await store.updateFamily(p.fid, (cur) => {
-            const m = childrenMap(cur);
-            const curEntry = m[p.childId];
-            if (!curEntry) return null;
-            const prevKo = curEntry.ko || { wins: 0, matches: 0, points: 0 };
-            const nextKo = { wins: prevKo.wins + (won ? 1 : 0), matches: prevKo.matches + 1, points: prevKo.points + addPts };
-            return { ...cur, children: { ...m, [p.childId]: { ...curEntry, onlineAt: t, ko: nextKo } } };
-          });
+        try {
+          for (const p of room.players) {
+            if (p.isBot || !p.fid) continue;
+            const won = room.winnerKey === p.key;
+            const draw = room.winnerKey === 'draw';
+            const addPts = won ? 30 : draw ? 15 : 8;
+            await store.updateFamily(p.fid, (cur) => {
+              const m = childrenMap(cur);
+              const curEntry = m[p.childId];
+              if (!curEntry) return null;
+              const prevKo = curEntry.ko || { wins: 0, matches: 0, points: 0 };
+              const nextKo = { wins: prevKo.wins + (won ? 1 : 0), matches: prevKo.matches + 1, points: prevKo.points + addPts };
+              return { ...cur, children: { ...m, [p.childId]: { ...curEntry, onlineAt: t, ko: nextKo } } };
+            });
+          }
+          invalidateLeaderboard();
+        } catch (err) {
+          room.recorded = false;
+          throw err;
         }
       }
       return { room: arenaRoomView(room), dmg, botDmg };
@@ -751,12 +792,12 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     'POST /api/arena/room/emote': async (req) => {
       const fam = await auth(req);
       const t = now();
+      if (!limits.arena.take(fam.id, t)) throw new HttpError(429, 'rate_limited', '表情发太快啦');
       const b = await readBody(req);
       const room = arenaRooms.get(String(b.roomId || ''));
       if (!room) throw new HttpError(404, 'room_not_found', '擂台房间已结束');
       const cid = String(b.childId || 'primary');
-      const playerKey = `${fam.id.slice(0, 8)}:${cid}`;
-      const me = room.players.find((p) => p.key === playerKey);
+      const me = room.players.find((p) => p.fid === fam.id && p.childId === cid);
       if (!me) throw new HttpError(403, 'not_in_room', '你不在这个擂台里');
       const text = ARENA_EMOTES.includes(b.text) ? b.text : ARENA_EMOTES[0];
       room.emotes.push({ from: me.nickname, text, at: t });
@@ -987,24 +1028,34 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
   // 同时预存 ETag 与 gzip 版本,省掉每次请求的读盘、哈希和压缩。
   const staticCache = new Map();
 
+  const staticInflight = new Map();
   async function loadStatic(file) {
     const st = await stat(file);
     if (!st.isFile()) throw new Error('not file');
     const hit = staticCache.get(file);
     if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit;
-    const raw = await readFile(file);
-    const ext = extname(file);
-    const entry = {
-      mtimeMs: st.mtimeMs,
-      size: st.size,
-      type: TYPES[ext] || 'application/octet-stream',
-      etag: `"${createHash('sha1').update(raw).digest('base64url')}"`,
-      raw,
-      gzip: COMPRESSIBLE.has(ext) && raw.length >= COMPRESS_MIN ? gzipSync(raw, { level: 6 }) : null,
-    };
-    if (staticCache.size >= STATIC_CACHE_MAX && !staticCache.has(file)) staticCache.delete(staticCache.keys().next().value);
-    staticCache.set(file, entry);
-    return entry;
+    if (staticInflight.has(file)) return staticInflight.get(file);
+    const job = (async () => {
+      const raw = await readFile(file);
+      const ext = extname(file);
+      const entry = {
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        type: TYPES[ext] || 'application/octet-stream',
+        etag: `"${createHash('sha1').update(raw).digest('base64url')}"`,
+        raw,
+        gzip: COMPRESSIBLE.has(ext) && raw.length >= COMPRESS_MIN ? await gzipAsync(raw, { level: 6 }) : null,
+      };
+      if (staticCache.size >= STATIC_CACHE_MAX && !staticCache.has(file)) staticCache.delete(staticCache.keys().next().value);
+      staticCache.set(file, entry);
+      return entry;
+    })();
+    staticInflight.set(file, job);
+    try {
+      return await job;
+    } finally {
+      staticInflight.delete(file);
+    }
   }
 
   async function serveStatic(req, res, pathname) {
@@ -1046,7 +1097,11 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
         return res.end('not found');
       }
     }
-    const cache = p === '/version.txt' ? 'no-store' : 'no-cache';
+    const cache = p === '/version.txt'
+      ? 'no-store'
+      : p.startsWith('/src/vendor/') || p.startsWith('/src/assets/')
+        ? 'public, max-age=86400'
+        : 'no-cache';
     const headers = {
       'content-type': entry.type,
       'cache-control': cache,
