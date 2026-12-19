@@ -21,6 +21,7 @@ spec:
                 set -eu
                 node --version
                 node scripts/check-syntax.mjs
+                node scripts/content-audit.mjs --strict
             - name: 单元测试
               script: |
                 set -eu
@@ -75,7 +76,7 @@ spec:
             pl_compose_deploy --app ppup --port 127.0.0.1:19115:80
           health:
             type: http
-            target: http://127.0.0.1:19115/version.txt
+            target: http://127.0.0.1:19115/healthz
             retries: 30
             interval: 2
           publish:

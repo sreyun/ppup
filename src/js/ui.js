@@ -55,41 +55,94 @@ export function toast(text, kind = '') {
   setTimeout(() => t.remove(), 2400);
 }
 
-export function modal(html, handlers = {}, { wide = false } = {}) {
+let modalSeq = 0;
+
+export function modal(html, handlers = {}, { wide = false, dismissible = true, onCancel = null } = {}) {
   closeModal();
+  const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const m = document.createElement('div');
   m.className = 'modal-mask';
+  const titleId = `modal-title-${++modalSeq}`;
   m.innerHTML = `<div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div>`;
+  const dialog = m.querySelector('.modal');
+  const heading = dialog && dialog.querySelector('h3');
+  if (heading) {
+    heading.id = heading.id || titleId;
+    dialog.setAttribute('aria-labelledby', heading.id);
+  }
+  let cleaned = false;
+  const onKey = (e) => {
+    if (e.key === 'Escape' && dismissible) {
+      e.preventDefault();
+      cleanup(true);
+      return;
+    }
+    if (e.key === 'Tab' && dialog) {
+      const focusables = [...dialog.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+      if (!focusables.length) return;
+      const firstEl = focusables[0];
+      const lastEl = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === firstEl) {
+        e.preventDefault();
+        lastEl.focus();
+      } else if (!e.shiftKey && document.activeElement === lastEl) {
+        e.preventDefault();
+        firstEl.focus();
+      }
+    }
+  };
+  const cleanup = (triggerCancel = false) => {
+    if (cleaned) return;
+    cleaned = true;
+    document.removeEventListener('keydown', onKey, true);
+    m.remove();
+    if (triggerCancel && typeof onCancel === 'function') onCancel();
+    if (prevFocus && prevFocus.isConnected) prevFocus.focus();
+  };
+  m.__cleanup = cleanup;
   document.body.appendChild(m);
-  bind(m, { close: closeModal, ...handlers });
-  const first = m.querySelector('input, button.primary');
+  document.addEventListener('keydown', onKey, true);
+  bind(m, { close: () => cleanup(true), ...handlers });
+  const first = m.querySelector('input, select, textarea, button.primary, button');
   if (first) first.focus();
   return m;
 }
 
 export function closeModal() {
-  document.querySelectorAll('.modal-mask').forEach((m) => m.remove());
+  document.querySelectorAll('.modal-mask').forEach((m) => {
+    if (typeof m.__cleanup === 'function') m.__cleanup(true);
+    else m.remove();
+  });
 }
 
 // 确认对话框:返回 Promise<boolean>
 export function confirmBox({ title, body, ok = '确定', cancel = '再想想', danger = false }) {
   return new Promise((resolve) => {
-    modal(
+    let settled = false;
+    const done = (v) => {
+      if (settled) return;
+      settled = true;
+      resolve(v);
+    };
+    const m = modal(
       `<h3>${esc(title)}</h3><div class="modal-body">${body}</div>
        <div class="btns end"><button class="btn ghost" data-act="no">${esc(cancel)}</button><button class="btn ${danger ? 'danger' : 'primary'}" data-act="yes">${esc(ok)}</button></div>`,
       {
         yes: () => {
-          closeModal();
-          resolve(true);
+          done(true);
+          if (m.__cleanup) m.__cleanup(false);
         },
         no: () => {
-          closeModal();
-          resolve(false);
+          done(false);
+          if (m.__cleanup) m.__cleanup(false);
         },
       },
+      { onCancel: () => done(false) },
     );
   });
 }
+
+const talkTokens = {};
 
 // 角色说一句:显示在气泡里、换上对应表情,并用该角色的声线朗读
 export function talk(line, { target = '#talk', speakIt = true, noSave = false, band: bandOverride } = {}) {
@@ -107,10 +160,13 @@ export function talk(line, { target = '#talk', speakIt = true, noSave = false, b
   if (noSave) p = speak(line.text, { role: line.role, band: bandOverride || 'low', emotion: line.emotion });
   else if (!ctx.save || !ctx.save.settings.voice) return Promise.resolve();
   else p = speak(line.text, { role: line.role, band: bandOverride || band(), emotion: line.emotion, prefs: ctx.save.settings });
-  // 说话时嘴巴动起来,说完停下
+  // 说话时嘴巴动起来,说完停下(按角色序号防连续说话时提前移除)
+  const tok = (talkTokens[line.role] = (talkTokens[line.role] || 0) + 1);
   const faces = document.querySelectorAll(`[data-face="${line.role}"]`);
   faces.forEach((f) => f.classList.add('talking'));
-  return p.finally(() => faces.forEach((f) => f.classList.remove('talking')));
+  return p.finally(() => {
+    if (talkTokens[line.role] === tok) faces.forEach((f) => f.classList.remove('talking'));
+  });
 }
 
 export function scriptLine(role, text, emotion = 'encourage') {
@@ -164,7 +220,7 @@ export function appBar(active) {
       <div class="wallet">
         <span class="chip gold" title="金币">${icon('coin', { size: 16 })}${s.wallet.gold}</span>
         <span class="chip ticket" title="星愿券">${icon('ticket', { size: 16 })}${s.wallet.tickets}</span>
-        <button class="icon-btn" data-act="voice" title="${s.settings.voice ? '关闭声音' : '打开声音'}" aria-label="声音开关">${icon(s.settings.voice ? 'speaker' : 'mute')}</button>
+        <button class="icon-btn" data-act="voice" title="${s.settings.voice ? '关闭声音' : '打开声音'}" aria-label="声音开关" aria-pressed="${s.settings.voice ? 'true' : 'false'}">${icon(s.settings.voice ? 'speaker' : 'mute')}</button>
         <button class="icon-btn" data-act="parent" title="家长" aria-label="家长">${icon('user')}</button>
       </div>
     </div>
@@ -179,6 +235,8 @@ export const appBarHandlers = {
     setVoiceEnabled(s.settings.voice);
     store();
     el.innerHTML = icon(s.settings.voice ? 'speaker' : 'mute');
+    el.title = s.settings.voice ? '关闭声音' : '打开声音';
+    el.setAttribute('aria-pressed', s.settings.voice ? 'true' : 'false');
     toast(s.settings.voice ? '声音已打开' : '声音已关闭');
   },
   parent: () => go('parentGate', 'parent'),

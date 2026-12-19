@@ -13,6 +13,7 @@ let state = { messages: [], left: null, busy: false, note: '' };
 
 function authProblem(cs, s) {
   if (!cs.configLoaded) return { kind: 'loading', text: '正在检查云端服务…' };
+  if (cs.token && !cs.account && cs.config.accounts) return { kind: 'loading', text: '正在恢复家长登录…' };
   if (!cs.config.ai && !(cs.account && cs.account.activeModel)) return { kind: 'off', text: '云端暂时没有开通“墨老师自由提问”。' };
   if (!cs.token) return { kind: 'login', text: '自由提问需要先由家长登录账号。' };
   if (!cs.account) return { kind: 'loading', text: '正在恢复家长登录…' };
@@ -73,7 +74,6 @@ function draw(reRender = false) {
     log.innerHTML = state.messages.map(messageHtml).join('') + (state.busy ? '<div class="msg tutor typing"><span>墨老师正在想……</span></div>' : '');
     log.scrollTop = log.scrollHeight;
   }
-  const s = ctx.save;
   const cs = cloudSnapshot();
   const left = state.left;
   const out = left === 0;
@@ -133,7 +133,6 @@ function courseOfSafe(s) {
 }
 
 function render() {
-  const s = ctx.save;
   const cs = cloudSnapshot();
   if (!cs.configLoaded && !gateScreen.pending) {
     gateScreen.pending = true;
@@ -145,9 +144,10 @@ function render() {
   if (cs.token && !cs.account && cs.config.accounts && !gateScreen.refreshTried) {
     gateScreen.refreshTried = true;
     refreshAccount()
-      .catch(() => {})
+      .catch((e) => {
+        state.note = cloudErrorText(e);
+      })
       .finally(() => {
-        gateScreen.refreshTried = false;
         if (ctx.screen === 'tutor') render();
       });
   }
@@ -211,6 +211,7 @@ function render() {
 // 进入页面时开一次新的对话(保留今天剩余额度的提示);登录状态变化时清空旧对话
 register('tutor', () => {
   const cs = cloudSnapshot();
+  gateScreen.refreshTried = false;
   state = { messages: [], left: cs.loggedIn ? state.left : null, busy: false, note: '' };
   render();
 });

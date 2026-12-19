@@ -117,7 +117,7 @@ function render(first = false) {
     <main class="page hub">
       <aside class="hub-side">
         <section class="panel greet">
-          <div class="speaker-row"><div class="face-lg" data-face="tutor">${portrait('tutor', 'happy')}</div><div id="talk" class="talk"></div></div>
+          <div class="speaker-row"><div class="face-lg" data-face="tutor">${portrait('tutor', 'happy')}</div><div id="talk" class="talk" aria-live="polite"></div></div>
         </section>
         ${todayPanel()}
         ${goalsPanel()}

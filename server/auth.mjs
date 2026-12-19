@@ -1,5 +1,5 @@
 // 家长账号:密码用 scrypt 加盐哈希;登录凭据是服务端签名的令牌(不在服务端保存会话)。
-import { scrypt, randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
+import { scrypt, randomBytes, timingSafeEqual, createHmac, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -26,7 +26,7 @@ export async function verifyPassword(password, stored) {
   return want.length === key.length && timingSafeEqual(want, key);
 }
 
-// 用户名:手机号、邮箱或 3-32 位字母数字;统一转小写
+// 用户名:手机号、邮箱或 3-64 位字母数字;统一转小写
 export function normalizeUsername(u) {
   const s = String(u || '').trim().toLowerCase();
   if (!/^[a-z0-9_.@+-]{3,64}$/.test(s)) return null;
@@ -42,8 +42,8 @@ export function passwordProblem(p) {
 }
 
 // 签名密钥:优先用环境变量 APP_SECRET,否则在数据目录生成一次并保存
-export async function loadSecret(dataDir) {
-  if (process.env.APP_SECRET && process.env.APP_SECRET.length >= 16) return process.env.APP_SECRET;
+export async function loadSecret(dataDir, env = process.env) {
+  if (env && env.APP_SECRET && env.APP_SECRET.length >= 16) return env.APP_SECRET;
   const file = join(dataDir, 'secret.key');
   try {
     const s = (await readFile(file, 'utf8')).trim();
@@ -56,6 +56,37 @@ export async function loadSecret(dataDir) {
   return s;
 }
 
+const ENC_PREFIX = 'enc:v1:';
+const deriveAesKey = (secret) => createHash('sha256').update(`ppup-aes-v1:${secret}`).digest();
+
+// 第三方 API 密钥落盘加密(AES-256-GCM);兼容读取旧版明文
+export function encryptSecret(secret, plaintext) {
+  const text = String(plaintext ?? '');
+  if (!text || text.startsWith(ENC_PREFIX)) return text;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', deriveAesKey(secret), iv);
+  const ct = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${ENC_PREFIX}${iv.toString('base64url')}:${tag.toString('base64url')}:${ct.toString('base64url')}`;
+}
+
+export function decryptSecret(secret, stored) {
+  const text = String(stored ?? '');
+  if (!text.startsWith(ENC_PREFIX)) return text;
+  const parts = text.slice(ENC_PREFIX.length).split(':');
+  if (parts.length !== 3) return '';
+  try {
+    const iv = Buffer.from(parts[0], 'base64url');
+    const tag = Buffer.from(parts[1], 'base64url');
+    const ct = Buffer.from(parts[2], 'base64url');
+    const decipher = createDecipheriv('aes-256-gcm', deriveAesKey(secret), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+  } catch (_) {
+    return '';
+  }
+}
+
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 
 // 令牌里带上密码版本号:改密码或删除账号后旧令牌立即失效
@@ -66,33 +97,50 @@ export function signToken(secret, { fid, pv }, now = Date.now()) {
 }
 
 export function verifyToken(secret, token, now = Date.now()) {
-  const [payload, sig] = String(token || '').split('.');
+  const parts = String(token || '').split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
   if (!payload || !sig) return null;
   const want = createHmac('sha256', secret).update(payload).digest();
   const got = Buffer.from(sig, 'base64url');
   if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!data.exp || data.exp < now) return null;
+    if (!data || typeof data !== 'object' || typeof data.fid !== 'string' || typeof data.exp !== 'number' || data.exp < now) return null;
     return data;
   } catch (_) {
     return null;
   }
 }
 
-// 简单的滑动窗口限流(内存里,单进程够用)
-export function createLimiter({ max, windowMs }) {
+// 简单的滑动窗口限流(内存里,单进程够用;带定时清理与硬上限防内存涨爆)
+export function createLimiter({ max, windowMs, maxKeys = 10000 }) {
   const hits = new Map();
+  let lastPrune = 0;
+  function prune(now) {
+    if (now - lastPrune >= 60000) {
+      lastPrune = now;
+      for (const [k, v] of hits) {
+        if (!v.some((t) => now - t < windowMs)) hits.delete(k);
+      }
+    }
+    while (hits.size > maxKeys) {
+      hits.delete(hits.keys().next().value);
+    }
+  }
   return {
     take(key, now = Date.now()) {
       const list = (hits.get(key) || []).filter((t) => now - t < windowMs);
       if (list.length >= max) {
+        hits.delete(key);
         hits.set(key, list);
+        if (hits.size > maxKeys) prune(now);
         return false;
       }
       list.push(now);
+      hits.delete(key);
       hits.set(key, list);
-      if (hits.size > 5000) for (const k of hits.keys()) if (!hits.get(k).some((t) => now - t < windowMs)) hits.delete(k);
+      if (hits.size > Math.min(5000, maxKeys)) prune(now);
       return true;
     },
   };

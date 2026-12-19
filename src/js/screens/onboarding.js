@@ -8,6 +8,7 @@ import * as E from '../engine.js';
 import { say } from '../companion.js';
 import { hashPin } from '../state.js';
 import { stopSpeaking } from '../voice.js';
+import { cloudSnapshot } from '../cloud.js';
 
 // 首次进入时还没有存档:说话只显示气泡并朗读,不写对话记录
 const obTalk = (line) => talk(line, { noSave: true, band: ob.grade <= 2 ? 'low' : 'high' });
@@ -31,16 +32,17 @@ function shell(step, body) {
 function render() {
   const s = ob.step;
   if (s === 0) {
+    const cloudOn = !!(cloudSnapshot().config && cloudSnapshot().config.accounts);
     mount(
       shell(
         0,
-        `<div class="card form-card">
+        `<form class="card form-card" data-act="next" data-evt="submit">
           <h1>欢迎来到星光秘境</h1>
           <p class="lead">孩子在这里通过答题闯关学习,墨老师和小星会一路陪着他。开始前,请家长花一分钟完成设置。</p>
           <ul class="checklist">
             <li>${icon('check')}免费,没有充值和内购,也没有广告</li>
             <li>${icon('check')}默认每节 15 至 25 分钟、每天 30 至 45 分钟,可在家长端调整</li>
-            <li>${icon('check')}体验版的学习数据只保存在这台设备的浏览器里</li>
+            <li>${icon('check')}${cloudOn ? '学习数据默认保存在本机浏览器,家长也可在家长端登录账号开启云端同步' : '学习数据只保存在这台设备的浏览器里'}</li>
             <li>${icon('check')}墨老师和小星是程序扮演的游戏角色,会如实告诉孩子</li>
             <li>${icon('check')}语音对话只在按住按钮时收音,玩家之间不能自由聊天</li>
           </ul>
@@ -49,11 +51,12 @@ function render() {
             <label class="field"><span>再输入一次</span><input id="pin2" inputmode="numeric" maxlength="4" type="password" autocomplete="new-password"></label>
           </div>
           <label class="check"><input type="checkbox" id="agree"><span>我是孩子的监护人,同意孩子使用</span></label>
-          <div class="btns end"><button class="btn primary lg" data-act="next">确认并继续</button></div>
-        </div>`,
+          <div class="btns end"><button class="btn primary lg" type="submit">确认并继续</button></div>
+        </form>`,
       ),
       {
-        next: async () => {
+        next: async (el, e) => {
+          if (e) e.preventDefault();
           const p1 = document.getElementById('pin1').value.trim();
           const p2 = document.getElementById('pin2').value.trim();
           if (!/^\d{4}$/.test(p1)) return toast('请设置 4 位数字密码', 'warn');
@@ -80,7 +83,11 @@ function render() {
         .join('');
       return `<div class="grade-tile"><span class="grade-num">${g}</span><b>${c.label}</b><span class="muted">${subjects}</span><span class="small muted">${kps} 个知识点 · ${total} 个关卡</span><span class="term-btns">${btns}</span></div>`;
     }).join('');
-    mount(shell(1, `<div class="card form-card"><h1>孩子在读几年级?</h1><p class="lead">题目按年级和学期的教材单元组织,之后切换年级或学期需要家长密码。</p><div class="grade-grid">${tiles}</div></div>`), {
+    mount(shell(1, `<div class="card form-card"><h1>孩子在读几年级?</h1><p class="lead">题目按年级和学期的教材单元组织,之后切换年级或学期需要家长密码。</p><div class="grade-grid">${tiles}</div><div class="btns"><button class="btn ghost" data-act="prev">上一步</button></div></div>`), {
+      prev: () => {
+        ob.step = 0;
+        render();
+      },
       grade: (el) => {
         ob.grade = Number(el.dataset.g);
         ob.term = el.dataset.t || '上';
@@ -99,12 +106,17 @@ function render() {
             <figure><div class="face-xl" data-face="tutor">${portrait('tutor', 'happy')}</div><figcaption><b>墨老师</b><span>导师 · 约 26 岁 · 讲解与提示</span></figcaption></figure>
             <figure><div class="face-xl" data-face="star">${portrait('star', 'happy')}</div><figcaption><b>小星</b><span>伙伴 · 和你同龄 · 陪你闯关</span></figcaption></figure>
           </div>
-          <div id="talk" class="talk center"></div>
+          <div id="talk" class="talk center" aria-live="polite"></div>
           <p class="note">墨老师负责讲解与追问,小星负责陪练、读题和给你打气。</p>
-          <div class="btns end"><button class="btn primary lg" data-act="next">你们好!</button></div>
+          <div class="btns end"><button class="btn ghost" data-act="prev">上一步</button><button class="btn primary lg" data-act="next">你们好!</button></div>
         </div>`,
       ),
       {
+        prev: () => {
+          stopSpeaking();
+          ob.step = 1;
+          render();
+        },
         next: () => {
           stopSpeaking();
           ob.step = 3;
@@ -112,9 +124,10 @@ function render() {
         },
       },
     );
-    obTalk(intro).then(() =>
-      obTalk({ role: 'star', text: ob.grade <= 2 ? '嘿嘿,我是小星!以后我们一起打怪,题目我来帮你读哦。' : '嗨,我是小星。以后打怪我陪着你,题目我先帮你念一遍。', emotion: 'playful' }),
-    );
+    obTalk(intro).then(() => {
+      if (ctx.screen !== 'onboarding' || ob.step !== 2) return;
+      return obTalk({ role: 'star', text: ob.grade <= 2 ? '嘿嘿,我是小星!以后我们一起打怪,题目我来帮你读哦。' : '嗨,我是小星。以后打怪我陪着你,题目我先帮你念一遍。', emotion: 'playful' });
+    });
   } else if (s === 3) {
     mount(
       shell(
@@ -124,13 +137,17 @@ function render() {
           <p class="lead">名字由词语组合而成,不用填写真实姓名。</p>
           <div class="name-preview">${esc(ob.adj + ob.noun)}</div>
           <div class="pick-label">选一个形容词</div>
-          <div class="chips">${ADJ.map((a) => `<button class="chip-btn ${a === ob.adj ? 'on' : ''}" data-act="adj" data-v="${a}">${a}</button>`).join('')}</div>
+          <div class="chips">${ADJ.map((a) => `<button class="chip-btn ${a === ob.adj ? 'on' : ''}" data-act="adj" data-v="${a}" aria-pressed="${a === ob.adj}">${a}</button>`).join('')}</div>
           <div class="pick-label">再选一个名字</div>
-          <div class="chips">${NOUN.map((n) => `<button class="chip-btn ${n === ob.noun ? 'on' : ''}" data-act="noun" data-v="${n}">${n}</button>`).join('')}</div>
-          <div class="btns end"><button class="btn primary lg" data-act="next">就叫这个</button></div>
+          <div class="chips">${NOUN.map((n) => `<button class="chip-btn ${n === ob.noun ? 'on' : ''}" data-act="noun" data-v="${n}" aria-pressed="${n === ob.noun}">${n}</button>`).join('')}</div>
+          <div class="btns end"><button class="btn ghost" data-act="prev">上一步</button><button class="btn primary lg" data-act="next">就叫这个</button></div>
         </div>`,
       ),
       {
+        prev: () => {
+          ob.step = 2;
+          render();
+        },
         adj: (el) => {
           ob.adj = el.dataset.v;
           render();
@@ -150,12 +167,17 @@ function render() {
       shell(
         4,
         `<div class="card form-card">
-          <div class="speaker-row"><div class="face-lg" data-face="star">${portrait('star', 'playful')}</div><div id="talk" class="talk"></div></div>
+          <div class="speaker-row"><div class="face-lg" data-face="star">${portrait('star', 'playful')}</div><div id="talk" class="talk" aria-live="polite"></div></div>
           <div class="chips big">${FAVS.map((f) => `<button class="chip-btn" data-act="fav" data-v="${f}">${f}</button>`).join('')}</div>
-          <div class="btns end"><button class="btn ghost" data-act="skip">先保密</button></div>
+          <div class="btns end"><button class="btn ghost" data-act="prev">上一步</button><button class="btn ghost" data-act="skip">先保密</button></div>
         </div>`,
       ),
       {
+        prev: () => {
+          stopSpeaking();
+          ob.step = 3;
+          render();
+        },
         fav: (el) => {
           ob.favorite = el.dataset.v;
           ob.step = 5;
@@ -180,7 +202,11 @@ function render() {
         </button>`,
       )
       .join('');
-    mount(shell(5, `<div class="card form-card wide"><h1>选择你的职业</h1><p class="lead">职业只改变“怎么赢”,三种职业一样强,每天可以免费换一次。</p><div class="class-grid">${cards}</div></div>`), {
+    mount(shell(5, `<div class="card form-card wide"><h1>选择你的职业</h1><p class="lead">职业只改变“怎么赢”,三种职业一样强,选一个你最喜欢的风格出发吧。</p><div class="class-grid">${cards}</div><div class="btns"><button class="btn ghost" data-act="prev">上一步</button></div></div>`), {
+      prev: () => {
+        ob.step = 4;
+        render();
+      },
       cls: (el) => {
         const t = now();
         ctx.save = E.createSave({ grade: ob.grade, term: ob.term || '上', nickname: ob.adj + ob.noun, classId: el.dataset.c, favorite: ob.favorite, pinHash: ob.pinHash, now: t });

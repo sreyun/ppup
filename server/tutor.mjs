@@ -7,6 +7,8 @@
 // 自定义配置可额外带 timeoutMs / retries / headers / params(温度、最大输出、topP)。
 // 没有配置时功能关闭,前端会隐藏入口。
 
+import { assertSafeUrl, readBoundedText } from './modelconfig.mjs';
+
 const GRADE_CN = { 1: '一', 2: '二', 3: '三', 4: '四', 5: '五' };
 const SUBJECT_CN = { math: '数学', chn: '语文', eng: '英语', poem: '古诗词' };
 
@@ -48,7 +50,7 @@ export function cleanAnswer(text) {
     .trim();
   if (s.length > 220) {
     const cut = s.slice(0, 220);
-    const end = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('!'), cut.lastIndexOf('?'), cut.lastIndexOf('!'), cut.lastIndexOf('?'));
+    const end = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('！'), cut.lastIndexOf('？'), cut.lastIndexOf('!'), cut.lastIndexOf('?'));
     s = end > 80 ? cut.slice(0, end + 1) : `${cut}…`;
   }
   return s;
@@ -72,8 +74,19 @@ export function systemPrompt({ grade, subject, nickname }) {
     .join('\n');
 }
 
+async function readJsonBounded(res, tag) {
+  const text = await readBoundedText(res, 256 * 1024);
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    throw badResponse(tag);
+  }
+}
+
 async function callGemini(cfg, sys, question, fetchImpl) {
-  const res = await fetchImpl(`${cfg.baseUrl}/interactions`, {
+  const url = `${cfg.baseUrl}/interactions`;
+  await assertSafeUrl(url, { allowPrivate: fetchImpl !== fetch || !!cfg.allowPrivate });
+  const res = await fetchImpl(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.key },
     body: JSON.stringify({
@@ -83,10 +96,11 @@ async function callGemini(cfg, sys, question, fetchImpl) {
       store: false,
       generation_config: { temperature: 0.4, max_output_tokens: 400 },
     }),
-    signal: AbortSignal.timeout(20000),
+    redirect: 'error',
+    signal: timeoutSignal(cfg.timeoutMs || DEFAULT_TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error(`gemini ${res.status}`);
-  const data = await res.json();
+  if (!res.ok) throw httpFail('gemini', res);
+  const data = await readJsonBounded(res, 'gemini');
   const steps = data.steps || [];
   const texts = [];
   for (const st of steps) if (st.type === 'model_output') for (const c of st.content || []) if (c.type === 'text' && c.text) texts.push(c.text);
@@ -137,16 +151,19 @@ async function callOpenAI(cfg, sys, question, fetchImpl) {
     ],
   };
   if (p.topP !== null) body.top_p = p.topP;
-  const res = await fetchImpl(`${cfg.baseUrl}/chat/completions`, {
+  const url = `${cfg.baseUrl}/chat/completions`;
+  await assertSafeUrl(url, { allowPrivate: fetchImpl !== fetch || !!cfg.allowPrivate });
+  const res = await fetchImpl(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${cfg.key}`, ...(cfg.headers || {}) },
     body: JSON.stringify(body),
+    redirect: 'error',
     signal: timeoutSignal(cfg.timeoutMs || DEFAULT_TIMEOUT_MS),
   });
   if (!res.ok) throw httpFail('openai', res);
-  const data = await res.json();
+  const data = await readJsonBounded(res, 'openai');
   const raw = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
-  if (!raw && p.custom) throw badResponse('openai');
+  if (!raw) throw badResponse('openai');
   return raw;
 }
 
@@ -168,14 +185,17 @@ async function callAnthropic(cfg, sys, question, fetchImpl) {
     'x-api-key': cfg.key,
     ...(cfg.headers || {}),
   };
-  const res = await fetchImpl(`${cfg.baseUrl}/messages`, {
+  const url = `${cfg.baseUrl}/messages`;
+  await assertSafeUrl(url, { allowPrivate: fetchImpl !== fetch || !!cfg.allowPrivate });
+  const res = await fetchImpl(url, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
+    redirect: 'error',
     signal: timeoutSignal(cfg.timeoutMs || DEFAULT_TIMEOUT_MS),
   });
   if (!res.ok) throw httpFail('anthropic', res);
-  const data = await res.json();
+  const data = await readJsonBounded(res, 'anthropic');
   const blocks = data && Array.isArray(data.content) ? data.content : [];
   const raw = blocks
     .filter((b) => b && b.type === 'text' && typeof b.text === 'string')
@@ -192,9 +212,13 @@ async function callOnce(cfg, sys, question, fetchImpl) {
   return callGemini(cfg, sys, question, fetchImpl);
 }
 
+const MAX_TOTAL_MS = 60000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 export async function askTutor(cfg, { question, grade, subject, nickname }, fetchImpl = fetch) {
   const sys = systemPrompt({ grade, subject, nickname });
   const retries = Math.max(0, Math.min(3, Number(cfg.retries) || 0));
+  const started = Date.now();
   let raw;
   let lastErr = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -205,8 +229,9 @@ export async function askTutor(cfg, { question, grade, subject, nickname }, fetc
     } catch (e) {
       lastErr = e;
       const st = Number(e && e.status) || 0;
-      const retryable = !(e && e.code === 'bad_response') && (st === 0 || st === 429 || st >= 500);
-      if (attempt >= retries || !retryable) break;
+      const retryable = !(e && (e.code === 'bad_response' || e.code === 'blocked_url')) && (st === 0 || st === 429 || st >= 500);
+      if (attempt >= retries || !retryable || Date.now() - started >= MAX_TOTAL_MS) break;
+      if (fetchImpl === fetch) await sleep(Math.min(1000, 300 * (attempt + 1)));
     }
   }
   if (lastErr) throw lastErr;

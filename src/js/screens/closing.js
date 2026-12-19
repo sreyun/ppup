@@ -23,7 +23,7 @@ function render(reason) {
       <section class="closing-card">
         <div class="face-xl" data-face="tutor">${portrait('tutor', 'happy')}</div>
         <h1>${title}</h1>
-        <div id="talk" class="talk center"></div>
+        <div id="talk" class="talk center" aria-live="polite"></div>
         <div class="kpis small">
           <div class="kpi"><b>${Math.round(s.daily.minutes)}</b><span>今天学习(分钟)</span></div>
           <div class="kpi ok"><b>${s.daily.correct}</b><span>答对</span></div>

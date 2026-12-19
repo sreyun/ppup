@@ -8,12 +8,12 @@ LABEL org.opencontainers.image.title="ppup" \
       org.opencontainers.image.version="${VERSION}"
 
 WORKDIR /app
-COPY package.json ./
-RUN npm install --production
-
-COPY index.html src server ./
+COPY package.json index.html ./
+COPY src ./src
+COPY server ./server
 
 ENV NODE_ENV=production
+ENV VERSION=${VERSION}
 ENV PORT=80
 ENV HOST=0.0.0.0
 ENV DATA_DIR=/data
@@ -21,6 +21,6 @@ ENV DATA_DIR=/data
 VOLUME ["/data"]
 EXPOSE 80
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget -q -O /dev/null http://127.0.0.1/version.txt || exit 1
+  CMD wget -q -O /dev/null http://127.0.0.1/healthz || exit 1
 
 CMD ["node", "server/index.mjs"]

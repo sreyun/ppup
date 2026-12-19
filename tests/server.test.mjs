@@ -1,13 +1,13 @@
 // 服务端接口测试:注册登录、存档同步与冲突、令牌失效、自由提问的安全过滤与额度、静态文件。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer } from '../server/index.mjs';
 import { screenQuestion, cleanAnswer, aiConfig, askTutor } from '../server/tutor.mjs';
-import { signToken, verifyToken, normalizeUsername, passwordProblem } from '../server/auth.mjs';
-import { normalizeBaseUrl, normalizeConfigInput, publicConfig, runtimeConfig, activeCustomConfig, listModels, testConnection, ModelError } from '../server/modelconfig.mjs';
+import { signToken, verifyToken, normalizeUsername, passwordProblem, encryptSecret, decryptSecret } from '../server/auth.mjs';
+import { normalizeBaseUrl, normalizeConfigInput, publicConfig, runtimeConfig, activeCustomConfig, listModels, testConnection, ModelError, isPrivateIp, assertSafeUrl } from '../server/modelconfig.mjs';
 
 let srv;
 let dir;
@@ -781,8 +781,75 @@ test('自定义模型配置:仅靠自定义配置也能开通自由提问,未配
     const pi = await callApi(b, 'POST', '/api/tutor/ask', { question: '我的电话是13812345678', grade: 2 }, t);
     assert.equal(pi.data.blocked, true);
     assert.equal(pi.data.reason, 'personal');
+
+    // 验证落盘的自定义模型 API 密钥已加密,不出现明文
+    const famFiles = await readdir(join(d, 'families'));
+    assert.equal(famFiles.length, 1);
+    const rawFam = await readFile(join(d, 'families', famFiles[0]), 'utf8');
+    assert.equal(rawFam.includes('sk-ant-ok-1'), false, '家庭文件里不应存在明文 API 密钥');
+    assert.equal(rawFam.includes('enc:v1:'), true, '家庭文件里应保存加密后的 API 密钥');
   } finally {
     await s.close();
     await rm(d, { recursive: true, force: true });
   }
+});
+
+test('安全加固:路径穿越拦截、安全响应头、非对象 JSON、原型键用户名与 SSRF 防护', async () => {
+  // 路径穿越:编码的 /src/..%2F 不得读出 server/ 或 data/ 里的任何文件
+  const trav1 = await fetch(`${base}/src/..%2Fserver%2Fauth.mjs`);
+  assert.equal(trav1.status, 404);
+  const trav2 = await fetch(`${base}/src/..%2Fpackage.json`);
+  assert.equal(trav2.status, 404);
+
+  // 安全响应头与健康检查
+  const home = await fetch(`${base}/`);
+  assert.equal(home.headers.get('x-frame-options'), 'DENY');
+  assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(home.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
+  const hz = await fetch(`${base}/healthz`);
+  assert.equal(hz.status, 200);
+  assert.equal(await hz.text(), 'ok');
+
+  // 发送非对象 JSON (null / 数组) 应返回 400 而非 500
+  const nullRes = await fetch(`${base}/api/account/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'null' });
+  assert.equal(nullRes.status, 400);
+  const arrRes = await fetch(`${base}/api/account/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '[1,2]' });
+  assert.equal(arrRes.status, 400);
+
+  // 原型属性名用户名(如 constructor)可正常注册不撞 Object.prototype
+  const protoReg = await api('POST', '/api/account/register', { username: 'constructor', password: 'abc12345', consent: true });
+  assert.equal(protoReg.status, 200);
+
+  // 令牌多段伪造被拒
+  const tok = signToken('s'.repeat(32), { fid: 'abc', pv: 0 }, 1000);
+  assert.equal(verifyToken('s'.repeat(32), `${tok}.extra`, 2000), null);
+
+  // AES-256-GCM 密钥加解密 + 旧版明文兼容
+  const cipher = encryptSecret('my-secret-key', 'sk-live-9999');
+  assert.ok(cipher.startsWith('enc:v1:'));
+  assert.equal(decryptSecret('my-secret-key', cipher), 'sk-live-9999');
+  assert.equal(decryptSecret('my-secret-key', 'sk-legacy-plain'), 'sk-legacy-plain');
+
+  // SSRF 内网/本机/云元数据 IP 检测
+  assert.equal(isPrivateIp('127.0.0.1'), true);
+  assert.equal(isPrivateIp('10.0.0.1'), true);
+  assert.equal(isPrivateIp('169.254.169.254'), true);
+  assert.equal(isPrivateIp('172.16.5.1'), true);
+  assert.equal(isPrivateIp('192.168.1.1'), true);
+  assert.equal(isPrivateIp('::1'), true);
+  assert.equal(isPrivateIp('::ffff:127.0.0.1'), true);
+  assert.equal(isPrivateIp('8.8.8.8'), false);
+  await assert.rejects(() => assertSafeUrl('http://127.0.0.1:8080/v1'), (e) => e.code === 'blocked_url');
+  await assert.rejects(() => assertSafeUrl('http://169.254.169.254/latest/meta-data'), (e) => e.code === 'blocked_url');
+  await assert.rejects(() => assertSafeUrl('http://localhost/v1'), (e) => e.code === 'blocked_url');
+
+  // cleanAnswer 支持中文全角感叹号与问号断句
+  const longCn = `${'这道题先看个位再看十位就能算出来啦！'.repeat(15)}尾巴内容`;
+  const cleaned = cleanAnswer(longCn);
+  assert.ok(cleaned.endsWith('！'), `应按中文全角叹号断句,实际:${cleaned.slice(-10)}`);
+
+  // runtimeConfig 传入非对象时返回标准 { ok: false, error: { code, message } }
+  const badRt = runtimeConfig(null);
+  assert.equal(badRt.ok, false);
+  assert.equal(badRt.error.code, 'invalid_config');
 });

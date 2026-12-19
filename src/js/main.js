@@ -1,6 +1,6 @@
 // 入口:加载存档、注册页面、计时(单节与每日时长、护眼休息)。各页面在 screens/ 下。
 import { ctx, go, now, store } from './ctx.js';
-import { modal, closeModal, talk } from './ui.js';
+import { modal, talk } from './ui.js';
 import { portrait } from './art.js';
 import { say } from './companion.js';
 import { setVoiceEnabled, speechSupported } from './voice.js';
@@ -53,15 +53,20 @@ function tick() {
 function eyeBreak() {
   const line = say(ctx.save, 'star', 'eye_break', {}, now());
   let left = 20;
-  const m = modal(`<div class="center eye-break"><div class="face-xl" data-face="star">${portrait('star', 'happy')}</div><h3>护眼时间</h3><p>${line.text}</p><div class="count" id="eb">${left}</div></div>`);
+  const m = modal(`<div class="center eye-break"><div class="face-xl" data-face="star">${portrait('star', 'happy')}</div><h3>护眼时间</h3><p>${line.text}</p><div class="count" id="eb">${left}</div></div>`, {}, { dismissible: false });
   talk(line, { target: '#none' });
   const timer = setInterval(() => {
+    if (!m.isConnected) {
+      clearInterval(timer);
+      return;
+    }
     left -= 1;
     const el = m.querySelector('#eb');
     if (el) el.textContent = left;
     if (left <= 0) {
       clearInterval(timer);
-      closeModal();
+      if (m.__cleanup) m.__cleanup();
+      else m.remove();
     }
   }, 1000);
 }

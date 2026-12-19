@@ -44,7 +44,7 @@ export function poemSet({ prefix, kp, rule, poems, pool, diffs = [1, 2, 2, 3, 3,
       }
       for (const cand of all) {
         if (wrongs.length >= 3) break;
-        if (cand !== back && !wrongs.includes(cand)) wrongs.push(cand);
+        if (cand !== back && cand !== front && !wrongs.includes(cand)) wrongs.push(cand);
       }
       const idx = k++;
       out.push({

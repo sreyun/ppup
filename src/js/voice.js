@@ -152,13 +152,13 @@ export function speakable(text) {
 // 按句子拆分:句号、问号、叹号处断开,太长的句子在逗号处再断
 export function splitSentences(text) {
   const parts = String(text)
-    .split(/(?<=[。!?!?;;])/)
+    .split(/(?<=[。！？!?；;])/)
     .map((s) => s.trim())
     .filter(Boolean);
   const out = [];
   for (const p of parts) {
     if (p.length <= 40) out.push(p);
-    else out.push(...p.split(/(?<=[,,])/).map((s) => s.trim()).filter(Boolean));
+    else out.push(...p.split(/(?<=[，,])/).map((s) => s.trim()).filter(Boolean));
   }
   return out.length ? out : [String(text)];
 }
@@ -166,8 +166,8 @@ export function splitSentences(text) {
 let speakToken = 0;
 
 // 朗读。role 决定声线,emotion 微调语气;lang 为 zh-CN 或 en-US。返回读完的 Promise。
-export function speak(text, { role = 'narrator', band = 'low', lang = 'zh-CN', emotion = '', interrupt = true, prefs = {} } = {}) {
-  if (!enabled || !speechSupported() || !text) return Promise.resolve();
+export function speak(text, { role = 'narrator', band = 'low', lang = 'zh-CN', emotion = '', interrupt = true, prefs = {}, force = false } = {}) {
+  if ((!enabled && !force) || !speechSupported() || !text) return Promise.resolve();
   if (interrupt) window.speechSynthesis.cancel();
   if (!speechAlive) return Promise.resolve();
   const token = ++speakToken;
@@ -229,7 +229,7 @@ export function speak(text, { role = 'narrator', band = 'low', lang = 'zh-CN', e
       p.then(() => {
         if (token !== speakToken) return undefined;
         if (!speechAlive) return undefined;
-        const pause = i === 0 ? 0 : /[??]$/.test(sentences[i - 1]) ? 260 : 160;
+        const pause = i === 0 ? 0 : /[？?]$/.test(sentences[i - 1]) ? 260 : 160;
         return new Promise((r) => setTimeout(r, pause)).then(() => one(s, i));
       }),
     Promise.resolve(),

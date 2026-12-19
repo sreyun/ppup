@@ -5,6 +5,8 @@
 //   anthropic —— POST {baseUrl}/messages、GET {baseUrl}/models,x-api-key + anthropic-version。
 // baseUrl 会自动规整:末尾多余斜杠去掉;anthropic 未带 /v1 时补上 /v1;openai 只有域名时补 /v1。
 import { randomBytes } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 
 export const MAX_CONFIGS = 10;
 export const NAME_MAX = 30;
@@ -21,7 +23,7 @@ export const DEFAULT_ANTHROPIC_VERSION = '2023-06-01';
 
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,99}$/;
 const HEADER_NAME_RE = /^[A-Za-z][A-Za-z0-9-]{0,39}$/;
-const FORBIDDEN_HEADERS = new Set(['host', 'content-length', 'connection', 'transfer-encoding', 'authorization', 'x-api-key', 'cookie']);
+const FORBIDDEN_HEADERS = new Set(['host', 'content-length', 'content-type', 'connection', 'transfer-encoding', 'authorization', 'x-api-key', 'cookie']);
 const KEY_RE = /^[\x21-\x7e]{1,300}$/;
 
 // 带错误码的上游异常,index.mjs 会把它翻译成对应的 HTTP 状态与中文提示
@@ -65,11 +67,15 @@ function normalizeHeaders(raw) {
   const entries = Object.entries(raw);
   if (entries.length > 10) return fail('bad_headers', '自定义请求头最多 10 个');
   const out = {};
+  const seen = new Set();
   for (const [k, v] of entries) {
     const name = String(k).trim();
     if (!name) return fail('bad_headers', '自定义请求头里有空的名称');
     if (!HEADER_NAME_RE.test(name)) return fail('bad_headers', `自定义请求头名称不合法:${name}`);
-    if (FORBIDDEN_HEADERS.has(name.toLowerCase())) return fail('bad_headers', `自定义请求头不能覆盖 ${name}(密钥和鉴权由配置统一处理)`);
+    const key = name.toLowerCase();
+    if (FORBIDDEN_HEADERS.has(key)) return fail('bad_headers', `自定义请求头不能覆盖 ${name}(密钥和鉴权由配置统一处理)`);
+    if (seen.has(key)) return fail('bad_headers', `自定义请求头重复:${name}`);
+    seen.add(key);
     const val = String(v ?? '').trim();
     if (/[\r\n]/.test(val)) return fail('bad_headers', `自定义请求头的值不能换行:${name}`);
     if (val.length > 200) return fail('bad_headers', `自定义请求头的值太长了:${name}`);
@@ -195,7 +201,7 @@ export function publicConfig(cfg) {
 // 运行时读取已保存配置时的兜底校验:数据被手工改坏、字段缺失都会判为不可用,
 // 调用方据此退回默认配置行为,而不是拿半截配置去发请求。
 export function runtimeConfig(cfg) {
-  if (!cfg || typeof cfg !== 'object') return { ok: false, code: 'invalid_config', message: '配置内容不完整' };
+  if (!cfg || typeof cfg !== 'object') return fail('invalid_config', '配置内容不完整');
   const res = normalizeConfigInput(cfg, { existing: cfg, existingList: [] });
   if (!res.ok) return res;
   const c = res.config;
@@ -297,20 +303,116 @@ function extractModels(cfg, data) {
   return out.sort((a, b) => a.id.localeCompare(b.id));
 }
 
+function isPrivateIPv4(ip) {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  if (a === 169 && b === 254) return true; // link-local / cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a >= 224) return true; // multicast & reserved
+  return false;
+}
+
+export function isPrivateIp(raw) {
+  const ip = String(raw || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const kind = isIP(ip);
+  if (kind === 4) return isPrivateIPv4(ip);
+  if (kind !== 6) return true;
+  if (ip === '::' || ip === '::1') return true;
+  if (ip.startsWith('::ffff:')) {
+    const tail = ip.slice(7);
+    if (isIP(tail) === 4) return isPrivateIPv4(tail);
+    const hex = tail.split(':');
+    if (hex.length === 2) {
+      const hi = parseInt(hex[0], 16);
+      const lo = parseInt(hex[1], 16);
+      if (Number.isInteger(hi) && Number.isInteger(lo)) {
+        return isPrivateIPv4(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`);
+      }
+    }
+    return true;
+  }
+  const first = ip.split(':')[0] || '';
+  if (/^(fc|fd)[0-9a-f]{2}$/.test(first)) return true; // ULA fc00::/7
+  if (/^fe[89ab][0-9a-f]$/.test(first)) return true; // link-local fe80::/10
+  if (/^ff[0-9a-f]{2}$/.test(first)) return true; // multicast ff00::/8
+  return false;
+}
+
+// SSRF 防护:禁止自定义接口地址访问本机、内网或云元数据地址
+export async function assertSafeUrl(urlStr, { allowPrivate = false } = {}) {
+  if (allowPrivate) return;
+  let u;
+  try {
+    u = new URL(urlStr);
+  } catch (_) {
+    throw new ModelError('bad_url', '接口地址格式不对');
+  }
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new ModelError('blocked_url', '接口地址不能指向本机或内网');
+  }
+  if (isIP(host)) {
+    if (isPrivateIp(host)) throw new ModelError('blocked_url', '接口地址不能指向本机或内网');
+    return;
+  }
+  let addrs;
+  try {
+    addrs = await lookup(host, { all: true, verbatim: true });
+  } catch (_) {
+    throw new ModelError('network', '连不上接口地址,请检查网络或接口地址是否正确');
+  }
+  if (!addrs.length || addrs.some((a) => isPrivateIp(a.address))) {
+    throw new ModelError('blocked_url', '接口地址解析到了内网或保留地址,已拦截');
+  }
+}
+
+// 带字节上限读取上游响应体,防止恶意上游返回超大内容撑爆内存
+export async function readBoundedText(res, maxBytes = 1024 * 1024) {
+  if (res && res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new ModelError('bad_response', '模型服务返回内容过大');
+        }
+        chunks.push(Buffer.from(value));
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return Buffer.concat(chunks).toString('utf8');
+  }
+  const text = typeof res.text === 'function' ? await res.text() : JSON.stringify(await res.json());
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) throw new ModelError('bad_response', '模型服务返回内容过大');
+  return text;
+}
+
 // 加载当前 API 密钥权限内可用的模型列表
 export async function listModels(runtime, fetchImpl = fetch) {
   const timeoutMs = runtime.timeoutMs || TIMEOUT_DEFAULT;
   const url = `${runtime.baseUrl}/models`;
+  await assertSafeUrl(url, { allowPrivate: fetchImpl !== fetch || !!runtime.allowPrivate });
   let res;
   try {
-    res = await fetchImpl(url, { method: 'GET', headers: headersFor(runtime), signal: timeoutSignal(timeoutMs) });
+    res = await fetchImpl(url, { method: 'GET', headers: headersFor(runtime), redirect: 'error', signal: timeoutSignal(timeoutMs) });
   } catch (e) {
     throw classifyError(e, timeoutMs);
   }
   let text = '';
   try {
-    text = typeof res.text === 'function' ? await res.text() : JSON.stringify(await res.json());
-  } catch (_) {
+    text = await readBoundedText(res, 1024 * 1024);
+  } catch (e) {
+    if (e instanceof ModelError) throw e;
     throw new ModelError('bad_response', '读取模型服务响应时出错了');
   }
   if (!res.ok) throw httpError(res, text);

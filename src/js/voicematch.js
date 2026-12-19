@@ -21,6 +21,7 @@ export function matchVoice(q, alts) {
     const raw = alt.text || '';
     const cmd = matchCommand(raw);
     if (cmd) return { kind: 'command', cmd };
+    if (q.type === 'multi') return null;
     const r = q.type === 'choice' ? matchChoice(q, raw) : matchNumber(raw);
     if (r !== null) return { kind: 'answer', value: r };
   }

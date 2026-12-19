@@ -15,8 +15,13 @@ export function setSfxEnabled(v) {
     } catch (_) {
       /* 忽略 */
     }
-  } else if (enabled) {
-    ensure();
+  } else if (enabled && ac && master) {
+    try {
+      if (ac.state === 'suspended') ac.resume().catch(() => {});
+      master.gain.setTargetAtTime(0.5, ac.currentTime, 0.02);
+    } catch (_) {
+      /* 忽略 */
+    }
   }
 }
 

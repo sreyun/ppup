@@ -23,17 +23,18 @@ export function createStore(dir) {
 
   async function init() {
     await mkdir(famDir, { recursive: true });
-    index = (await readJson(indexFile)) || {};
+    index = Object.assign(Object.create(null), (await readJson(indexFile)) || {});
   }
 
-  // 同一路径的写操作串行
+  // 同一路径的写操作串行,完成后回收队列条目避免内存泄漏
   function serial(key, fn) {
     const prev = queues.get(key) || Promise.resolve();
     const next = prev.then(fn, fn);
-    queues.set(
-      key,
-      next.catch(() => {}),
-    );
+    const tail = next.catch(() => {});
+    queues.set(key, tail);
+    tail.finally(() => {
+      if (queues.get(key) === tail) queues.delete(key);
+    });
     return next;
   }
 
@@ -46,10 +47,16 @@ export function createStore(dir) {
     }
   }
 
-  async function writeJson(file, data) {
+  async function writeJson(file, data, mode) {
     const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
-    await writeFile(tmp, JSON.stringify(data), 'utf8');
-    await rename(tmp, file);
+    const opts = mode ? { encoding: 'utf8', mode } : 'utf8';
+    try {
+      await writeFile(tmp, JSON.stringify(data), opts);
+      await rename(tmp, file);
+    } catch (e) {
+      await rm(tmp, { force: true }).catch(() => {});
+      throw e;
+    }
   }
 
   const famFile = (id) => join(famDir, `${id}.json`);
@@ -69,9 +76,15 @@ export function createStore(dir) {
         if (index[username]) return null;
         const id = randomBytes(12).toString('hex');
         const fam = { id, username, createdAt: Date.now(), save: null, rev: 0, saveUpdatedAt: 0, ...record };
-        await writeJson(famFile(id), fam);
+        await writeJson(famFile(id), fam, 0o600);
         index[username] = id;
-        await writeJson(indexFile, index);
+        try {
+          await writeJson(indexFile, index, 0o600);
+        } catch (e) {
+          delete index[username];
+          await rm(famFile(id), { force: true }).catch(() => {});
+          throw e;
+        }
         return remember(id, fam);
       });
     },
@@ -89,22 +102,34 @@ export function createStore(dir) {
         if (!cur) return null;
         const next = await fn(cur);
         if (!next) return cur;
-        await writeJson(famFile(id), next);
+        await writeJson(famFile(id), next, 0o600);
         return remember(id, next);
       });
     },
     async deleteFamily(id) {
       if (!validId(id)) return;
-      await serial(indexFile, async () => {
-        const fam = cache.get(id) || (await readJson(famFile(id)));
-        cache.delete(id);
-        if (fam && index[fam.username] === id) {
-          delete index[fam.username];
-          await writeJson(indexFile, index);
-        }
-        await rm(famFile(id), { force: true });
-        cache.delete(id);
-      });
+      // 先锁索引再锁家庭文件,防止并发 updateFamily 把已删账号重新写回
+      await serial(indexFile, () =>
+        serial(famFile(id), async () => {
+          const fam = cache.get(id) || (await readJson(famFile(id)));
+          cache.delete(id);
+          if (fam && index[fam.username] === id) {
+            const prev = index[fam.username];
+            delete index[fam.username];
+            try {
+              await writeJson(indexFile, index, 0o600);
+            } catch (e) {
+              index[fam.username] = prev;
+              throw e;
+            }
+          }
+          await rm(famFile(id), { force: true });
+          cache.delete(id);
+        }),
+      );
+    },
+    async flush() {
+      await Promise.allSettled([...queues.values()]);
     },
     async listFamilyIds() {
       return (await readdir(famDir)).filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5));

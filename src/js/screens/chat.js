@@ -6,6 +6,17 @@ import { portrait } from '../art.js';
 import { chatReply } from '../companion.js';
 import { recognitionSupported, createListener } from '../voice.js';
 
+let endTimer = null;
+let micCleanup = null;
+
+function clearChatTimers() {
+  if (endTimer) {
+    clearTimeout(endTimer);
+    endTimer = null;
+  }
+  if (micCleanup) micCleanup();
+}
+
 function addMsg(who, text) {
   const log = document.getElementById('chatlog');
   if (!log) return;
@@ -25,10 +36,17 @@ function handle(text) {
   store();
   addMsg('star', r.text);
   talk(r);
-  if (r.end) setTimeout(() => go('hub'), 4500);
+  if (r.end) {
+    if (endTimer) clearTimeout(endTimer);
+    endTimer = setTimeout(() => {
+      endTimer = null;
+      if (ctx.screen === 'chat') go('hub');
+    }, 4500);
+  }
 }
 
 function render() {
+  clearChatTimers();
   const s = ctx.save;
   ctx.chatRound = 0;
   const canMic = recognitionSupported();
@@ -48,6 +66,14 @@ function render() {
     </main>`,
     {
       ...appBarHandlers,
+      nav: (el) => {
+        clearChatTimers();
+        appBarHandlers.nav(el);
+      },
+      parent: () => {
+        clearChatTimers();
+        appBarHandlers.parent();
+      },
       send: (el, e) => {
         e.preventDefault();
         const inp = document.getElementById('chatin');
@@ -58,30 +84,60 @@ function render() {
         }
       },
       hold: (el) => {
+        if (micCleanup) micCleanup();
         el.classList.add('on');
-        el.querySelector('span').textContent = '正在听…松开结束';
+        const sp0 = el.querySelector('span');
+        if (sp0) sp0.textContent = '正在听…松开结束';
         const l = createListener({
           lang: 'zh-CN',
-          onResult: (alts) => handle(alts[0].text),
+          onResult: (alts) => {
+            if (ctx.screen === 'chat') handle(alts[0].text);
+          },
           onError: () => {
+            if (ctx.screen !== 'chat') return;
             const line = scriptLine('star', '嗯?我没听清,能再说一遍吗?', 'think');
             addMsg('star', line.text);
             talk(line);
           },
         });
-        if (!l) return;
-        l.start();
-        const up = () => {
+        if (!l) {
           el.classList.remove('on');
-          const sp = el.querySelector('span');
-          if (sp) sp.textContent = '按住说话';
-          l.stop();
+          if (sp0) sp0.textContent = '按住说话';
+          return;
+        }
+        const up = () => {
           window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', up);
+          micCleanup = null;
+          l.stop();
+          if (el.isConnected) {
+            el.classList.remove('on');
+            const sp = el.querySelector('span');
+            if (sp) sp.textContent = '按住说话';
+          }
         };
+        micCleanup = up;
         window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
+        l.start();
       },
     },
   );
+  const holdBtn = document.querySelector('.mic-big');
+  if (holdBtn) {
+    holdBtn.addEventListener('keydown', (e) => {
+      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+        e.preventDefault();
+        holdBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      }
+    });
+    holdBtn.addEventListener('keyup', (e) => {
+      if ((e.key === ' ' || e.key === 'Enter') && micCleanup) {
+        e.preventDefault();
+        micCleanup();
+      }
+    });
+  }
   const fav = s.companion.memory.favorite;
   const hello = scriptLine('star', fav ? `嗨,${s.profile.nickname}!你上次说喜欢${fav},最近还喜欢吗?` : `嗨,${s.profile.nickname}!今天过得怎么样呀?`, 'happy');
   addMsg('star', hello.text);

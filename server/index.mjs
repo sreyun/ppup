@@ -3,31 +3,17 @@
 import { createServer as createHttpServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { extname, join, normalize, resolve, dirname } from 'node:path';
+import { extname, join, resolve, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { gzipSync } from 'node:zlib';
+import { gzip, gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
 import { createStore } from './store.mjs';
-import { hashPassword, verifyPassword, normalizeUsername, passwordProblem, loadSecret, signToken, verifyToken, createLimiter } from './auth.mjs';
+import { hashPassword, verifyPassword, normalizeUsername, passwordProblem, loadSecret, signToken, verifyToken, createLimiter, encryptSecret, decryptSecret } from './auth.mjs';
 import { aiConfig, screenQuestion, askTutor } from './tutor.mjs';
-import {
-  MAX_CONFIGS,
-  NAME_MAX,
-  TIMEOUT_MIN,
-  TIMEOUT_MAX,
-  RETRIES_MAX,
-  TEMP_MAX,
-  MAX_TOKENS_MIN,
-  MAX_TOKENS_MAX,
-  PROTOCOLS,
-  ModelError,
-  normalizeConfigInput,
-  publicConfig,
-  runtimeConfig,
-  activeCustomConfig,
-  listModels,
-  testConnection,
-} from './modelconfig.mjs';
+import { MAX_CONFIGS, ModelError, normalizeConfigInput, publicConfig, runtimeConfig, activeCustomConfig, listModels, testConnection } from './modelconfig.mjs';
+
+const gzipAsync = promisify(gzip);
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -43,8 +29,10 @@ const TYPES = {
 // 这些类型压缩收益明显(纯文本),其余(图片等)已经压过就不再压
 const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.txt', '.json', '.svg']);
 const COMPRESS_MIN = 512;
-const MAX_BODY = 2 * 1024 * 1024;
+const DEFAULT_BODY = 64 * 1024;
+const MAX_SAVE_BODY = 2 * 1024 * 1024;
 const STATIC_CACHE_MAX = 300;
+const CSP_HEADER = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'";
 
 const acceptsGzip = (req) => /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
 
@@ -62,13 +50,16 @@ function dayKey(t) {
 }
 
 // 数据目录是否单独挂载(容器重建后数据还在)
-function isMounted(dir) {
-  if (process.env.DATA_PERSISTENT) return process.env.DATA_PERSISTENT === '1';
+function isMounted(dir, env = process.env) {
+  if (env.DATA_PERSISTENT) return env.DATA_PERSISTENT === '1';
   try {
     const target = resolve(dir);
     return readFileSync('/proc/self/mountinfo', 'utf8')
       .split('\n')
-      .some((l) => l.split(' ')[4] === target);
+      .some((l) => {
+        const mp = l.split(' ')[4];
+        return mp && mp !== '/' && (target === mp || target.startsWith(`${mp}/`));
+      });
   } catch (_) {
     return false;
   }
@@ -76,13 +67,16 @@ function isMounted(dir) {
 
 export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1', env = process.env, fetchImpl = fetch, now = () => Date.now() } = {}) {
   root = resolve(root || join(dirname(fileURLToPath(import.meta.url)), '..'));
+  const srcRoot = resolve(root, 'src') + sep;
   dataDir = resolve(dataDir || env.DATA_DIR || join(root, 'data'));
   const store = createStore(dataDir);
   await store.init();
-  const secret = await loadSecret(dataDir);
+  const secret = await loadSecret(dataDir, env);
   const ai = aiConfig(env);
   const aiDaily = Number(env.AI_DAILY_LIMIT || 30);
-  const persistent = isMounted(dataDir);
+  const persistent = isMounted(dataDir, env);
+  const trustProxy = env.TRUST_PROXY === '1';
+  const allowPrivateModelUrls = env.ALLOW_PRIVATE_MODEL_URLS === '1';
   let version = env.VERSION || '';
   try {
     version = version || (await readFile(join(root, 'version.txt'), 'utf8')).trim();
@@ -90,32 +84,49 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     version = version || 'dev';
   }
 
+  const rateLogin = Number(env.RATE_LOGIN || 10);
   const limits = {
     register: createLimiter({ max: Number(env.RATE_REGISTER || 5), windowMs: 3600000 }),
-    login: createLimiter({ max: Number(env.RATE_LOGIN || 10), windowMs: 600000 }),
+    login: createLimiter({ max: rateLogin, windowMs: 600000 }),
+    loginIp: createLimiter({ max: Number(env.RATE_LOGIN_IP || Math.max(rateLogin * 3, 30)), windowMs: 600000 }),
+    accountSec: createLimiter({ max: Number(env.RATE_ACCOUNT_SEC || 10), windowMs: 600000 }),
     tutor: createLimiter({ max: 6, windowMs: 60000 }),
     write: createLimiter({ max: 60, windowMs: 60000 }),
+    modelProbe: createLimiter({ max: Number(env.RATE_MODEL_PROBE || 20), windowMs: 60000 }),
   };
 
   function clientIp(req) {
-    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-    return xff || req.socket.remoteAddress || '?';
+    if (trustProxy) {
+      const realIp = String(req.headers['x-real-ip'] || '').trim();
+      if (realIp) return realIp;
+      const xffParts = String(req.headers['x-forwarded-for'] || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (xffParts.length) return xffParts[xffParts.length - 1];
+    }
+    return req.socket.remoteAddress || '?';
   }
 
-  async function readBody(req) {
+  async function readBody(req, maxBytes = DEFAULT_BODY) {
+    const cl = Number(req.headers['content-length']);
+    if (Number.isFinite(cl) && cl > maxBytes) throw new HttpError(413, 'too_large', '数据太大了');
     const chunks = [];
     let size = 0;
     for await (const c of req) {
       size += c.length;
-      if (size > MAX_BODY) throw new HttpError(413, 'too_large', '数据太大了');
+      if (size > maxBytes) throw new HttpError(413, 'too_large', '数据太大了');
       chunks.push(c);
     }
     if (!size) return {};
+    let parsed;
     try {
-      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch (_) {
       throw new HttpError(400, 'bad_json', '请求格式不对');
     }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new HttpError(400, 'bad_json', '请求格式不对');
+    return parsed;
   }
 
   async function auth(req) {
@@ -129,8 +140,15 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
   }
 
   const issue = (fam) => signToken(secret, { fid: fam.id, pv: fam.pv || 0 }, now());
+
+  // 家庭记录里的自定义模型密钥落盘加密,内存中按需解密供校验/脱敏/调用
+  const decryptCfg = (c) => (c && typeof c === 'object' ? { ...c, apiKey: decryptSecret(secret, c.apiKey) } : c);
+  const encryptCfg = (c) => (c && typeof c === 'object' ? { ...c, apiKey: encryptSecret(secret, c.apiKey) } : c);
+  const decryptedConfigs = (fam) => (Array.isArray(fam && fam.modelConfigs) ? fam.modelConfigs : []).filter(Boolean).map(decryptCfg);
+  const decryptedFam = (fam) => (fam ? { ...fam, modelConfigs: decryptedConfigs(fam) } : fam);
+
   const accountView = (fam) => {
-    const cm = activeCustomConfig(fam);
+    const cm = activeCustomConfig(decryptedFam(fam));
     return {
       username: fam.username,
       createdAt: fam.createdAt,
@@ -143,28 +161,20 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
   };
 
   // ---------- 自定义模型配置辅助 ----------
-  const MODEL_LIMITS = {
-    maxConfigs: MAX_CONFIGS,
-    nameMax: NAME_MAX,
-    timeoutMin: TIMEOUT_MIN,
-    timeoutMax: TIMEOUT_MAX,
-    retriesMax: RETRIES_MAX,
-    tempMax: TEMP_MAX,
-    maxTokensMin: MAX_TOKENS_MIN,
-    maxTokensMax: MAX_TOKENS_MAX,
-    protocols: PROTOCOLS,
-  };
   const modelView = (fam) => ({
-    configs: (Array.isArray(fam.modelConfigs) ? fam.modelConfigs : []).filter(Boolean).map(publicConfig),
-    activeId: fam.activeModelConfigId || '',
+    configs: decryptedConfigs(fam).map(publicConfig),
+    activeId: (fam && fam.activeModelConfigId) || '',
   });
   const modelUpstream = (e) => {
-    if (e instanceof ModelError) return new HttpError(e.code === 'timeout' ? 504 : 502, e.code, e.message);
+    if (e instanceof ModelError) {
+      const st = e.code === 'timeout' ? 504 : e.code === 'blocked_url' || e.code === 'bad_url' ? 400 : 502;
+      return new HttpError(st, e.code, e.message);
+    }
     return e;
   };
   // 加载模型列表 / 连接测试时,既支持已保存的配置(id),也支持表单里还没保存的配置(config)
   function runtimeFromBody(b, fam) {
-    const list = Array.isArray(fam.modelConfigs) ? fam.modelConfigs : [];
+    const list = decryptedConfigs(fam);
     if (b.config && typeof b.config === 'object' && !Array.isArray(b.config)) {
       const src = b.config;
       const existing = src.id ? list.find((c) => c && c.id === src.id) || null : null;
@@ -172,7 +182,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       if (!res.ok) throw new HttpError(400, res.error.code, res.error.message);
       const rt = runtimeConfig(res.config);
       if (!rt.ok) throw new HttpError(400, rt.error.code, rt.error.message);
-      return rt.cfg;
+      return { ...rt.cfg, allowPrivate: allowPrivateModelUrls };
     }
     const id = b.id || fam.activeModelConfigId;
     if (!id) throw new HttpError(404, 'config_not_found', '还没有选择自定义模型配置');
@@ -180,7 +190,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     if (!found) throw new HttpError(404, 'config_not_found', '找不到这份模型配置,可能已经被删除');
     const rt = runtimeConfig(found);
     if (!rt.ok) throw new HttpError(400, rt.error.code, rt.error.message);
-    return rt.cfg;
+    return { ...rt.cfg, allowPrivate: allowPrivateModelUrls };
   }
 
   function validSave(s) {
@@ -188,7 +198,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
   }
 
   const routes = {
-    'GET /api/config': async () => ({ accounts: true, ai: !!ai, aiDaily: ai ? aiDaily : 0, modelConfigs: true, persistent, version }),
+    'GET /api/config': async () => ({ accounts: true, ai: !!ai, aiDaily, modelConfigs: true, persistent, version }),
 
     'POST /api/account/register': async (req) => {
       if (!limits.register.take(clientIp(req), now())) throw new HttpError(429, 'rate_limited', '注册太频繁了,请稍后再试');
@@ -204,9 +214,12 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     },
 
     'POST /api/account/login': async (req) => {
+      const ip = clientIp(req);
+      const t = now();
+      if (!limits.loginIp.take(ip, t)) throw new HttpError(429, 'rate_limited', '尝试次数太多了,请 10 分钟后再试');
       const b = await readBody(req);
       const username = normalizeUsername(b.username);
-      if (!limits.login.take(`${clientIp(req)}|${username}`, now())) throw new HttpError(429, 'rate_limited', '尝试次数太多了,请 10 分钟后再试');
+      if (!limits.login.take(`${ip}|${username}`, t)) throw new HttpError(429, 'rate_limited', '尝试次数太多了,请 10 分钟后再试');
       const id = username && store.findUser(username);
       const fam = id && (await store.getFamily(id));
       // 账号不存在时也做一次哈希,避免靠响应时间猜账号
@@ -219,17 +232,20 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
 
     'POST /api/account/password': async (req) => {
       const fam = await auth(req);
+      if (!limits.accountSec.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '操作太频繁了,请稍后再试');
       const b = await readBody(req);
       if (!(await verifyPassword(String(b.old || ''), fam.passHash))) throw new HttpError(401, 'bad_login', '原密码不对');
       const pp = passwordProblem(b.password);
       if (pp) throw new HttpError(400, 'bad_password', pp);
       const passHash = await hashPassword(b.password);
       const next = await store.updateFamily(fam.id, (cur) => ({ ...cur, passHash, pv: (cur.pv || 0) + 1 }));
+      if (!next) throw new HttpError(401, 'unauthorized', '账号已不存在');
       return { token: issue(next) };
     },
 
     'POST /api/account/delete': async (req) => {
       const fam = await auth(req);
+      if (!limits.accountSec.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '操作太频繁了,请稍后再试');
       const b = await readBody(req);
       if (!(await verifyPassword(String(b.password || ''), fam.passHash))) throw new HttpError(401, 'bad_login', '密码不对');
       await store.deleteFamily(fam.id);
@@ -244,7 +260,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     'PUT /api/save': async (req) => {
       const fam = await auth(req);
       if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '同步太频繁了');
-      const b = await readBody(req);
+      const b = await readBody(req, MAX_SAVE_BODY);
       if (!validSave(b.save)) throw new HttpError(400, 'bad_save', '存档格式不对');
       let conflict = null;
       const next = await store.updateFamily(fam.id, (cur) => {
@@ -255,6 +271,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
         return { ...cur, save: b.save, rev: cur.rev + 1, saveUpdatedAt: now() };
       });
       if (conflict) throw Object.assign(new HttpError(409, 'conflict', '云端有更新的进度'), { extra: { rev: conflict.rev, updatedAt: conflict.saveUpdatedAt } });
+      if (!next) throw new HttpError(401, 'unauthorized', '账号已不存在');
       return { rev: next.rev, updatedAt: next.saveUpdatedAt };
     },
 
@@ -267,35 +284,59 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       const screened = screenQuestion(b.question);
       if (!screened.ok) return { blocked: true, reason: screened.reason, flag: screened.flag || null, answer: screened.reply };
       // 优先使用当前选中的自定义配置;未选择、配置异常或调用失败时回退到默认配置
-      const custom = activeCustomConfig(fam);
+      const custom = activeCustomConfig(decryptedFam(fam));
       if (!ai && !custom.ok) throw new HttpError(503, 'ai_disabled', '墨老师的自由提问还没有开通');
       const today = dayKey(now());
-      const used = fam.aiUsage && fam.aiUsage.day === today ? fam.aiUsage.count : 0;
-      if (used >= aiDaily) throw new HttpError(429, 'ai_quota', `今天已经问了 ${aiDaily} 个问题啦,明天再来问吧`);
-      await store.updateFamily(fam.id, (cur) => ({ ...cur, aiUsage: { day: today, count: used + 1 } }));
+      let quotaHit = false;
+      let nextCount = 0;
+      const reserved = await store.updateFamily(fam.id, (cur) => {
+        const curUsed = cur.aiUsage && cur.aiUsage.day === today ? cur.aiUsage.count : 0;
+        if (curUsed >= aiDaily) {
+          quotaHit = true;
+          return null;
+        }
+        nextCount = curUsed + 1;
+        return { ...cur, aiUsage: { day: today, count: nextCount } };
+      });
+      if (!reserved) throw new HttpError(401, 'unauthorized', '账号已不存在');
+      if (quotaHit) throw new HttpError(429, 'ai_quota', `今天已经问了 ${aiDaily} 个问题啦,明天再来问吧`);
+      const refundQuota = () =>
+        store
+          .updateFamily(fam.id, (cur) => {
+            if (!cur.aiUsage || cur.aiUsage.day !== today || cur.aiUsage.count <= 0) return null;
+            return { ...cur, aiUsage: { day: today, count: cur.aiUsage.count - 1 } };
+          })
+          .catch(() => {});
       const payload = { question: screened.question, grade: Number(b.grade) || 0, subject: b.subject, nickname: String(b.nickname || '').slice(0, 12) };
       let answer = null;
       let usedProvider = '';
       if (custom.ok) {
         try {
-          answer = await askTutor(custom.cfg, payload, fetchImpl);
+          answer = await askTutor({ ...custom.cfg, allowPrivate: allowPrivateModelUrls }, payload, fetchImpl);
           usedProvider = 'custom';
         } catch (e) {
           console.error('custom tutor error:', e.message);
-          if (!ai) throw new HttpError(502, 'ai_failed', '墨老师暂时没想好,过一会儿再问吧');
+          if (!ai) {
+            await refundQuota();
+            throw new HttpError(502, 'ai_failed', '墨老师暂时没想好,过一会儿再问吧');
+          }
         }
       }
       if (answer === null) {
-        if (!ai) throw new HttpError(502, 'ai_failed', '墨老师暂时没想好,过一会儿再问吧');
+        if (!ai) {
+          await refundQuota();
+          throw new HttpError(502, 'ai_failed', '墨老师暂时没想好,过一会儿再问吧');
+        }
         try {
-          answer = await askTutor(ai, payload, fetchImpl);
+          answer = await askTutor({ ...ai, allowPrivate: true }, payload, fetchImpl);
           usedProvider = ai.provider;
         } catch (e) {
           console.error('tutor error:', e.message);
+          await refundQuota();
           throw new HttpError(502, 'ai_failed', '墨老师暂时没想好,过一会儿再问吧');
         }
       }
-      return { answer, left: Math.max(0, aiDaily - used - 1), provider: usedProvider };
+      return { answer, left: Math.max(0, aiDaily - nextCount), provider: usedProvider };
     },
 
     // 列出当前账号的自定义模型配置(密钥已脱敏)
@@ -309,15 +350,26 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       const fam = await auth(req);
       if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '操作太频繁了,请稍后再试');
       const b = await readBody(req);
-      const list = Array.isArray(fam.modelConfigs) ? fam.modelConfigs.filter(Boolean) : [];
-      if (list.length >= MAX_CONFIGS) throw new HttpError(400, 'too_many_configs', `最多保存 ${MAX_CONFIGS} 份模型配置,请先删除不用的`);
-      const res = normalizeConfigInput(b, { existing: null, existingList: list });
-      if (!res.ok) throw new HttpError(400, res.error.code, res.error.message);
+      let created = null;
+      let err = null;
       const next = await store.updateFamily(fam.id, (cur) => {
-        const curList = Array.isArray(cur.modelConfigs) ? cur.modelConfigs.filter(Boolean) : [];
-        return { ...cur, modelConfigs: [...curList, res.config] };
+        const curList = decryptedConfigs(cur);
+        if (curList.length >= MAX_CONFIGS) {
+          err = new HttpError(400, 'too_many_configs', `最多保存 ${MAX_CONFIGS} 份模型配置,请先删除不用的`);
+          return null;
+        }
+        const res = normalizeConfigInput(b, { existing: null, existingList: curList });
+        if (!res.ok) {
+          err = new HttpError(400, res.error.code, res.error.message);
+          return null;
+        }
+        created = res.config;
+        const rawList = Array.isArray(cur.modelConfigs) ? cur.modelConfigs.filter(Boolean) : [];
+        return { ...cur, modelConfigs: [...rawList, encryptCfg(res.config)] };
       });
-      return { config: publicConfig(res.config), ...modelView(next) };
+      if (err) throw err;
+      if (!next) throw new HttpError(401, 'unauthorized', '账号已不存在');
+      return { config: publicConfig(created), ...modelView(next) };
     },
 
     // 编辑保存(密钥留空则沿用已保存的密钥)
@@ -326,17 +378,27 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '操作太频繁了,请稍后再试');
       const b = await readBody(req);
       const id = String(b.id || '');
-      const list = Array.isArray(fam.modelConfigs) ? fam.modelConfigs.filter(Boolean) : [];
-      const existing = list.find((c) => c && c.id === id);
-      if (!existing) throw new HttpError(404, 'config_not_found', '找不到这份模型配置,可能已经被删除');
-      const res = normalizeConfigInput(b, { existing, existingList: list });
-      if (!res.ok) throw new HttpError(400, res.error.code, res.error.message);
+      let saved = null;
+      let err = null;
       const next = await store.updateFamily(fam.id, (cur) => {
-        const curList = Array.isArray(cur.modelConfigs) ? cur.modelConfigs.filter(Boolean) : [];
-        if (!curList.some((c) => c && c.id === id)) return null;
-        return { ...cur, modelConfigs: curList.map((c) => (c && c.id === id ? res.config : c)) };
+        const curList = decryptedConfigs(cur);
+        const existing = curList.find((c) => c && c.id === id);
+        if (!existing) {
+          err = new HttpError(404, 'config_not_found', '找不到这份模型配置,可能已经被删除');
+          return null;
+        }
+        const res = normalizeConfigInput(b, { existing, existingList: curList });
+        if (!res.ok) {
+          err = new HttpError(400, res.error.code, res.error.message);
+          return null;
+        }
+        saved = res.config;
+        const rawList = Array.isArray(cur.modelConfigs) ? cur.modelConfigs.filter(Boolean) : [];
+        return { ...cur, modelConfigs: rawList.map((c) => (c && c.id === id ? encryptCfg(res.config) : c)) };
       });
-      return { config: publicConfig(res.config), ...modelView(next) };
+      if (err) throw err;
+      if (!next) throw new HttpError(401, 'unauthorized', '账号已不存在');
+      return { config: publicConfig(saved), ...modelView(next) };
     },
 
     // 删除配置;删的是当前选中项时清空选择,回到默认配置行为
@@ -345,16 +407,21 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '操作太频繁了,请稍后再试');
       const b = await readBody(req);
       const id = String(b.id || '');
-      const list = Array.isArray(fam.modelConfigs) ? fam.modelConfigs.filter(Boolean) : [];
-      if (!list.some((c) => c && c.id === id)) throw new HttpError(404, 'config_not_found', '找不到这份模型配置,可能已经被删除');
+      let err = null;
       const next = await store.updateFamily(fam.id, (cur) => {
         const curList = Array.isArray(cur.modelConfigs) ? cur.modelConfigs.filter(Boolean) : [];
+        if (!curList.some((c) => c && c.id === id)) {
+          err = new HttpError(404, 'config_not_found', '找不到这份模型配置,可能已经被删除');
+          return null;
+        }
         return {
           ...cur,
           modelConfigs: curList.filter((c) => c && c.id !== id),
           activeModelConfigId: cur.activeModelConfigId === id ? '' : cur.activeModelConfigId || '',
         };
       });
+      if (err) throw err;
+      if (!next) throw new HttpError(401, 'unauthorized', '账号已不存在');
       return modelView(next);
     },
 
@@ -364,21 +431,24 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '操作太频繁了,请稍后再试');
       const b = await readBody(req);
       const id = String(b.id || '');
-      if (id) {
-        const list = Array.isArray(fam.modelConfigs) ? fam.modelConfigs.filter(Boolean) : [];
-        if (!list.some((c) => c && c.id === id)) throw new HttpError(404, 'config_not_found', '找不到这份模型配置,可能已经被删除');
-      }
+      let err = null;
       const next = await store.updateFamily(fam.id, (cur) => {
         const curList = Array.isArray(cur.modelConfigs) ? cur.modelConfigs.filter(Boolean) : [];
-        if (id && !curList.some((c) => c && c.id === id)) return null;
+        if (id && !curList.some((c) => c && c.id === id)) {
+          err = new HttpError(404, 'config_not_found', '找不到这份模型配置,可能已经被删除');
+          return null;
+        }
         return { ...cur, activeModelConfigId: id };
       });
+      if (err) throw err;
+      if (!next) throw new HttpError(401, 'unauthorized', '账号已不存在');
       return modelView(next);
     },
 
     // 加载当前权限内可用的模型列表
     'POST /api/model-configs/models': async (req) => {
       const fam = await auth(req);
+      if (!limits.modelProbe.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '检测太频繁了,请稍后再试');
       const b = await readBody(req);
       const rt = runtimeFromBody(b, fam);
       try {
@@ -392,6 +462,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     // 连接测试:返回延迟、模型列表和可读的失败原因;通过时记住测试结果
     'POST /api/model-configs/test': async (req) => {
       const fam = await auth(req);
+      if (!limits.modelProbe.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '检测太频繁了,请稍后再试');
       const b = await readBody(req);
       const rt = runtimeFromBody(b, fam);
       const out = await testConnection(rt, fetchImpl);
@@ -446,27 +517,41 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
   }
 
   async function serveStatic(req, res, pathname) {
+    if (pathname.includes('\0') || pathname.includes('\\')) throw new HttpError(400, 'bad_path', '地址不对');
     let p = pathname;
     if (p === '/' || p === '') p = '/index.html';
-    const allowed = p === '/index.html' || p === '/version.txt' || p === '/favicon.ico' || p.startsWith('/src/');
-    let file = allowed ? normalize(join(root, p)) : join(root, 'index.html');
-    if (!file.startsWith(root)) file = join(root, 'index.html');
+    let file;
+    let isAsset = false;
+    if (p === '/index.html' || p === '/version.txt' || p === '/favicon.ico') {
+      file = join(root, p.slice(1));
+      isAsset = p === '/favicon.ico';
+    } else if (p.startsWith('/src/')) {
+      const candidate = resolve(root, `.${p}`);
+      if (!candidate.startsWith(srcRoot)) {
+        res.writeHead(404, { 'content-type': TYPES['.txt'], 'x-content-type-options': 'nosniff' });
+        return res.end('not found');
+      }
+      file = candidate;
+      isAsset = true;
+    } else {
+      file = join(root, 'index.html');
+    }
     let entry;
     try {
       entry = await loadStatic(file);
     } catch (_) {
       if (p === '/version.txt') {
-        res.writeHead(200, { 'content-type': TYPES['.txt'], 'cache-control': 'no-store' });
+        res.writeHead(200, { 'content-type': TYPES['.txt'], 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         return res.end(`${version}\n`);
       }
-      if (p.startsWith('/src/') || p === '/favicon.ico') {
-        res.writeHead(404, { 'content-type': TYPES['.txt'] });
+      if (isAsset) {
+        res.writeHead(404, { 'content-type': TYPES['.txt'], 'x-content-type-options': 'nosniff' });
         return res.end('not found');
       }
       try {
         entry = await loadStatic(join(root, 'index.html'));
       } catch (e2) {
-        res.writeHead(404, { 'content-type': TYPES['.txt'] });
+        res.writeHead(404, { 'content-type': TYPES['.txt'], 'x-content-type-options': 'nosniff' });
         return res.end('not found');
       }
     }
@@ -477,8 +562,11 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       etag: entry.etag,
       vary: 'accept-encoding',
       'x-content-type-options': 'nosniff',
+      'x-frame-options': 'DENY',
       'referrer-policy': 'same-origin',
+      'permissions-policy': 'camera=(), microphone=(self), geolocation=()',
     };
+    if (entry.type.startsWith('text/html')) headers['content-security-policy'] = CSP_HEADER;
     // 条件请求:内容没变就回 304,省掉整个响应体
     const inm = String(req.headers['if-none-match'] || '');
     if (inm && inm.split(',').some((t) => t.trim() === entry.etag || t.trim() === `W/${entry.etag}` || t.trim() === '*')) {
@@ -494,15 +582,23 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     return res.end(body);
   }
 
-  // 接口响应:体积大的(主要是存档下载)按需 gzip,小响应不压,省 CPU
-  function sendJson(req, res, status, payload) {
+  // 接口响应:体积大的(主要是存档下载)按需异步 gzip,小响应不压,省 CPU 且不阻塞事件循环
+  async function sendJson(req, res, status, payload) {
     const body = Buffer.from(JSON.stringify(payload));
-    const headers = { 'content-type': TYPES['.json'], 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+    const headers = {
+      'content-type': TYPES['.json'],
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'x-frame-options': 'DENY',
+      'referrer-policy': 'same-origin',
+    };
     if (body.length >= COMPRESS_MIN && acceptsGzip(req)) {
+      const compressed = await gzipAsync(body, { level: 6 });
       headers['content-encoding'] = 'gzip';
       headers.vary = 'accept-encoding';
+      headers['content-length'] = compressed.length;
       res.writeHead(status, headers);
-      return res.end(gzipSync(body, { level: 6 }));
+      return res.end(compressed);
     }
     headers['content-length'] = body.length;
     res.writeHead(status, headers);
@@ -519,39 +615,66 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
         throw new HttpError(400, 'bad_path', '地址不对');
       }
       if (pathname === '/healthz') {
-        res.writeHead(200, { 'content-type': TYPES['.txt'] });
+        res.writeHead(200, { 'content-type': TYPES['.txt'], 'cache-control': 'no-store' });
         return res.end('ok');
       }
       if (pathname.startsWith('/api/')) {
         const handler = routes[`${req.method} ${pathname}`];
         if (!handler) throw new HttpError(404, 'not_found', '没有这个接口');
         const out = await handler(req);
-        return sendJson(req, res, 200, out);
+        return await sendJson(req, res, 200, out);
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method', '不支持');
       return await serveStatic(req, res, pathname);
     } catch (e) {
       const status = e.status || 500;
       if (status >= 500 && e.code !== 'ai_failed' && e.code !== 'ai_disabled') console.error(e);
-      if (!res.headersSent) return sendJson(req, res, status, { error: e.code || 'server_error', message: e.status ? e.message : '服务器出错了', ...(e.extra || {}) });
+      if (!res.headersSent) return await sendJson(req, res, status, { error: e.code || 'server_error', message: e.status ? e.message : '服务器出错了', ...(e.extra || {}) });
       res.end();
     }
   });
 
+  server.requestTimeout = 30000;
+  server.headersTimeout = 15000;
+  server.keepAliveTimeout = 15000;
+
   await new Promise((ok) => server.listen(port, host, ok));
   const addr = server.address();
-  return { server, port: addr.port, store, dataDir, close: () => new Promise((ok) => server.close(ok)) };
+  return {
+    server,
+    port: addr.port,
+    store,
+    dataDir,
+    close: async () => {
+      await new Promise((ok) => server.close(ok));
+      await store.flush();
+    },
+  };
 }
 
 // 直接运行时启动
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || process.argv[2] || 8080);
   const host = process.env.HOST || '0.0.0.0';
-  startServer({ port, host }).then(({ port: p, dataDir }) => {
-    const ai = aiConfig();
-    console.log(`星光秘境服务已启动:http://${host}:${p}/ 数据目录 ${dataDir} 自由提问 ${ai ? `${ai.provider}/${ai.model}` : '未开通'}`);
-  });
-  const stop = () => process.exit(0);
+  let running = null;
+  let stopping = false;
+  startServer({ port, host })
+    .then((s) => {
+      running = s;
+      const ai = aiConfig();
+      console.log(`星光秘境服务已启动:http://${host}:${s.port}/ 数据目录 ${s.dataDir} 自由提问 ${ai ? `${ai.provider}/${ai.model}` : '未开通'}`);
+    })
+    .catch((e) => {
+      console.error('服务启动失败:', e);
+      process.exit(1);
+    });
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    const force = setTimeout(() => process.exit(1), 10000);
+    force.unref();
+    (running ? running.close() : Promise.resolve()).finally(() => process.exit(0));
+  };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
 }

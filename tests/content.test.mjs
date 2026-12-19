@@ -209,8 +209,7 @@ test('内容校验器:全库无错误、无警告(学科不串、题目不重复
   const { errors, warnings, stats } = auditContent();
   const show = (list) => list.slice(0, 12).map((e) => `${e.code} ${e.where}:${e.detail}`).join('\n');
   assert.equal(errors.length, 0, `内容错误:\n${show(errors)}`);
-  // 目前仍有部分非数学知识点缺少 4-5 星题、部分 Boss 关题量不足,这些是已知的内容深度问题,先允许通过
-  assert.ok(warnings.length < 100, `内容警告过多(${warnings.length}):\n${show(warnings)}`);
+  assert.equal(warnings.length, 0, `内容警告(${warnings.length}):\n${show(warnings)}`);
   assert.equal(stats.courses, 10);
 });
 

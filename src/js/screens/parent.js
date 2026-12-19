@@ -1,6 +1,6 @@
 // 家长端:概览、学习报告、时间与功能、声音、心愿单、记忆与对话、年级与数据
 import { ctx, go, register, now, store } from '../ctx.js';
-import { mount, esc, toast, modal, closeModal, confirmBox, bar, sleep } from '../ui.js';
+import { mount, esc, toast, modal, closeModal, confirmBox, bar } from '../ui.js';
 import { icon } from '../icons.js';
 import { COURSES, COURSE_KEYS, courseOf } from '../content/index.js';
 import * as E from '../engine.js';
@@ -85,8 +85,8 @@ function overview() {
         ${weak.length ? `<p>最需要加强:</p><ul class="list">${weak.map((w) => `<li><b>${esc(w.name)}</b><span class="muted">掌握度 ${w.score}</span></li>`).join('')}</ul><p class="small muted">孩子下次进入时,这些知识点会作为复习内容和 Boss 弱点出现。</p>` : '<p class="muted">数据还不够,多学几关后这里会给出建议。</p>'}
       </section>
     </div>
-    <section class="panel"><div class="panel-head"><h3>需要关注</h3><span class="muted small">孩子在聊天中提到可能让他不安的事,或说了否定自己的话</span></div>
-      ${att.length ? `<ul class="list">${att.map((a) => `<li><span class="tag ${a.flag === 'distress' ? 'hot' : ''}">${a.flag === 'distress' ? '可能不安' : '否定自己'}</span><span>“${esc(a.text)}”</span><span class="muted small">${new Date(a.t).toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted">暂无</p>'}
+    <section class="panel"><div class="panel-head"><h3>需要关注</h3><span class="muted small">孩子在聊天或提问中提到可能让他不安、否定自己或需要引导的内容</span></div>
+      ${att.length ? `<ul class="list">${att.map((a) => `<li><span class="tag ${a.flag === 'distress' ? 'hot' : ''}">${a.flag === 'distress' ? '可能不安' : a.flag === 'self_down' ? '否定自己' : '安全引导'}</span><span>“${esc(a.text)}”</span><span class="muted small">${new Date(a.t).toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted">暂无</p>'}
     </section>`;
 }
 
@@ -106,7 +106,10 @@ function report() {
 
 function timeTab() {
   const st = ctx.save.settings;
-  const sel = (id, opts, v, unit = '') => `<select id="${id}">${opts.map((o) => `<option value="${o}" ${o === v ? 'selected' : ''}>${o}${unit}</option>`).join('')}</select>`;
+  const sel = (id, opts, v, unit = '') => {
+    const list = opts.includes(v) ? opts : [...opts, v].sort((a, b) => a - b);
+    return `<select id="${id}">${list.map((o) => `<option value="${o}" ${o === v ? 'selected' : ''}>${o}${unit}</option>`).join('')}</select>`;
+  };
   return `<div class="grid2">
     <section class="panel form"><div class="panel-head"><h3>时间管理</h3></div>
       <label class="field"><span>单节时长</span>${sel('sm', [10, 15, 20, 25, 30], st.sessionMinutes, ' 分钟')}</label>
@@ -200,7 +203,7 @@ function dataTab() {
       }).join('')}</div>
     </section>
     <section class="panel form"><div class="panel-head"><h3>数据</h3></div>
-      <p class="small muted">体验版的全部数据只保存在这台设备的浏览器里。</p>
+      <p class="small muted">${cloudSnapshot().config.accounts ? '学习数据保存在本机浏览器;登录家长账号后可在“账号与同步”备份到云端。' : '全部学习数据只保存在这台设备的浏览器里。'}</p>
       <div class="btns"><button class="btn danger" data-act="wipe">删除全部数据</button></div>
     </section>`;
 }
@@ -509,6 +512,10 @@ async function mcLoad() {
   mc.loading = false;
 }
 
+function renderIfOpen() {
+  if (ctx.screen === 'parent') render();
+}
+
 function render() {
   const s = ctx.save;
   const tab = ctx.parentTab;
@@ -516,7 +523,7 @@ function render() {
     `<div class="parent">
       <header class="parent-bar"><div class="parent-in"><div class="logo">${icon('user', { size: 20 })}<b>家长端</b><span class="muted small">${esc(s.profile.nickname)} · ${courseOf(s).fullLabel}</span></div><button class="btn secondary" data-act="back">${icon('back', { size: 16 })}返回孩子界面</button></div></header>
       <div class="parent-layout">
-        <nav class="side-nav" aria-label="家长端菜单">${TABS.map(([k, v, ic]) => `<button class="side-item ${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}">${icon(ic, { size: 18 })}${v}</button>`).join('')}</nav>
+        <nav class="side-nav" aria-label="家长端菜单">${TABS.map(([k, v, ic]) => `<button class="side-item ${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}" ${tab === k ? 'aria-current="page"' : ''}>${icon(ic, { size: 18 })}${v}</button>`).join('')}</nav>
         <main class="parent-main"><h1>${TABS.find((x) => x[0] === tab)[1]}</h1>${BODIES[tab]()}</main>
       </div>
     </div>`,
@@ -542,7 +549,7 @@ function render() {
           }
           if (cloudSnapshot().loggedIn) await mcLoad();
         }
-        render();
+        renderIfOpen();
       },
       savetime: () => {
         const st = s.settings;
@@ -551,16 +558,18 @@ function render() {
         st.windowStart = Number(document.getElementById('ws').value);
         st.windowEnd = Number(document.getElementById('we').value);
         ctx.session.timeUp = false;
+        if (s.daily.minutes < st.dailyMinutes) ctx.session.closed = false;
         store();
         toast('已保存', 'ok');
       },
       extend: () => {
-        s.settings.dailyMinutes = Math.round(s.daily.minutes) + 10;
+        s.settings.dailyMinutes = Math.max(s.settings.dailyMinutes, Math.round(s.daily.minutes)) + 10;
         ctx.session.activeMs = Math.max(0, (s.settings.sessionMinutes - 10) * 60000);
         ctx.session.timeUp = false;
         ctx.session.closed = false;
         store();
         toast('今天可以再学 10 分钟', 'ok');
+        render();
       },
       savesw: async () => {
         const st = s.settings;
@@ -584,7 +593,7 @@ function render() {
         } else {
           toast(st.aiTutor ? '已保存。自由提问还需要登录家长账号并把存档上传到云端后才生效' : '已保存', st.aiTutor ? 'warn' : 'ok');
         }
-        render();
+        renderIfOpen();
       },
       preview: (el) => {
         const role = el.dataset.role;
@@ -592,8 +601,7 @@ function render() {
         const prefs = { ...s.settings, voices: { ...(s.settings.voices || {}), [role]: sel.value || undefined }, voiceRate: Number(document.getElementById('vr').value) };
         const samples = { tutor: '我们再看看,这里藏着一个小陷阱。你先想一想,个位满十了吗?', star: '哇,你一下就找到啦!嘿嘿,下一只怪交给我们!', narrator: '一盒彩笔二十四元,买三盒要多少元?' };
         const band = s.profile.grade <= 2 ? 'low' : 'high';
-        setVoiceEnabled(true);
-        speak(samples[role], { role: role === 'narrator' ? 'narrator' : role, band, emotion: role === 'star' ? 'playful' : 'encourage', prefs });
+        speak(samples[role], { role: role === 'narrator' ? 'narrator' : role, band, emotion: role === 'star' ? 'playful' : 'encourage', prefs, force: true });
       },
       savevoice: () => {
         s.settings.voices = {};
@@ -614,7 +622,8 @@ function render() {
         return render();
       },
       wishok: (el) => {
-        const w = s.wishes[Number(el.dataset.i)];
+        const w = (s.wishes || [])[Number(el.dataset.i)];
+        if (!w || w.status !== 'pending') return;
         try {
           E.addCurrency(s, 'gold', -w.price, `兑换心愿:${w.title}`, now());
           w.status = 'done';
@@ -625,22 +634,31 @@ function render() {
         store();
         render();
       },
-      wishdel: (el) => {
-        s.wishes.splice(Number(el.dataset.i), 1);
+      wishdel: async (el) => {
+        const idx = Number(el.dataset.i);
+        const w = (s.wishes || [])[idx];
+        if (!w) return;
+        const ok = await confirmBox({
+          title: `删除心愿“${w.title}”?`,
+          body: `<p>${w.status === 'pending' ? '孩子已经发起兑换申请,删除后将无法确认。' : '删除后不可恢复。'}</p>`,
+          ok: '删除',
+          danger: true,
+        });
+        if (!ok) return;
+        s.wishes.splice(idx, 1);
         store();
-        render();
+        renderIfOpen();
       },
       forget: async () => {
         if (!(await confirmBox({ title: '清除小星的全部记忆?', body: '<p>小星会忘记孩子说过的喜好和近况。</p>', ok: '清除', danger: true }))) return;
         s.companion.memory = { favorite: '', facts: [], lastSummary: null };
         store();
         toast('已清除', 'ok');
-        render();
+        renderIfOpen();
       },
       grade: (el) => {
         s.profile.grade = Number(el.dataset.g);
         s.profile.term = el.dataset.t || '上';
-        s.daily = null;
         E.ensureDaily(s, now());
         ctx.hubRegion = null;
         store();
@@ -659,16 +677,21 @@ function render() {
         const p = document.getElementById('cp').value;
         if (!u || !p) return toast('请填写账号和密码', 'warn');
         ctx.cloudBusy = true;
+        const btn = el.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+        let ok = false;
         try {
           const acc = await cloudLogin(u, p);
           ctx.cloudMode = 'login';
           ctx.cloudNotice = acc.hasSave ? '登录成功。云端已有存档,可以下载到本机,或用本机进度上传更新。' : '登录成功。云端还没有存档,可以先把本机进度上传备份。';
           toast('登录成功', 'ok');
+          ok = true;
         } catch (err) {
           toast(cloudErrorText(err), 'warn');
         }
         ctx.cloudBusy = false;
-        render();
+        if (btn && btn.isConnected) btn.disabled = false;
+        if (ok) renderIfOpen();
       },
       cregister: async (el, e) => {
         e.preventDefault();
@@ -678,16 +701,21 @@ function render() {
         if (!u || !p) return toast('请填写账号和密码', 'warn');
         if (!document.getElementById('cconsent').checked) return toast('请先勾选监护人同意', 'warn');
         ctx.cloudBusy = true;
+        const btn = el.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+        let ok = false;
         try {
           await cloudRegister(u, p, true);
           ctx.cloudMode = 'login';
           ctx.cloudNotice = '注册成功。云端还没有存档,可以先把本机进度上传备份。';
           toast('注册成功,已登录', 'ok');
+          ok = true;
         } catch (err) {
           toast(cloudErrorText(err), 'warn');
         }
         ctx.cloudBusy = false;
-        render();
+        if (btn && btn.isConnected) btn.disabled = false;
+        if (ok) renderIfOpen();
       },
       clogout: () => {
         cloudLogout();
@@ -706,7 +734,7 @@ function render() {
           toast(cloudErrorText(err), 'warn');
         }
         ctx.cloudBusy = false;
-        render();
+        renderIfOpen();
       },
       cpush: async () => {
         if (ctx.cloudBusy) return;
@@ -744,7 +772,7 @@ function render() {
           }
         }
         ctx.cloudBusy = false;
-        render();
+        renderIfOpen();
       },
       cpull: async () => {
         if (ctx.cloudBusy) return;
@@ -789,7 +817,7 @@ function render() {
           toast(cloudErrorText(err), 'warn');
         }
         ctx.cloudBusy = false;
-        render();
+        renderIfOpen();
       },
       cpwd: async (el, e) => {
         e.preventDefault();
@@ -802,7 +830,7 @@ function render() {
           await changePassword(oldP, newP);
           toast('密码已修改,其他设备上的登录已失效', 'ok');
           ctx.cloudBusy = false;
-          return render();
+          return renderIfOpen();
         } catch (err) {
           toast(cloudErrorText(err), 'warn');
         }
@@ -830,7 +858,7 @@ function render() {
           toast(cloudErrorText(err), 'warn');
         }
         ctx.cloudBusy = false;
-        render();
+        renderIfOpen();
       },
       // ---------- 自定义模型配置 ----------
       mcfield: (el) => {
@@ -918,7 +946,7 @@ function render() {
           mc.modelsError = cloudErrorText(e);
         }
         mc.busy = '';
-        render();
+        renderIfOpen();
       },
       mctestform: async () => {
         const mc = ctx.mc;
@@ -946,7 +974,7 @@ function render() {
           mc.test = { ok: false, latencyMs: 0, error: { message: cloudErrorText(e) }, label: '连接测试' };
         }
         mc.busy = '';
-        render();
+        renderIfOpen();
       },
       mcsave: async (el, e) => {
         e.preventDefault();
@@ -975,13 +1003,13 @@ function render() {
           mc.busy = '';
           mc.notice = `${editing ? '配置已更新' : '配置已保存'}:${saved.name}。${out.activeId === saved.id ? '当前正在使用它。' : '需要点“设为当前”才会优先使用;未选择时继续用默认模型。'}`;
           toast(editing ? '模型配置已更新' : '模型配置已保存', 'ok');
-          render();
+          renderIfOpen();
           return undefined;
         } catch (err) {
           mc.busy = '';
           mc.error = cloudErrorText(err);
           toast(mc.error, 'warn');
-          render();
+          renderIfOpen();
           return undefined;
         }
       },
@@ -1000,7 +1028,7 @@ function render() {
           toast(cloudErrorText(err), 'warn');
         }
         mc.busy = '';
-        render();
+        renderIfOpen();
       },
       mcunselect: async () => {
         const mc = ctx.mc;
@@ -1017,7 +1045,7 @@ function render() {
           toast(cloudErrorText(err), 'warn');
         }
         mc.busy = '';
-        render();
+        renderIfOpen();
       },
       mctest: async (el) => {
         const mc = ctx.mc;
@@ -1037,7 +1065,7 @@ function render() {
           mc.test = { ok: false, latencyMs: 0, error: { message: cloudErrorText(e) }, label: `连接测试:${c.name}` };
         }
         mc.busy = '';
-        render();
+        renderIfOpen();
       },
       mcdel: async (el) => {
         const mc = ctx.mc;
@@ -1068,7 +1096,7 @@ function render() {
           toast(cloudErrorText(err), 'warn');
         }
         mc.busy = '';
-        render();
+        renderIfOpen();
       },
       wipe: async () => {
         if (!(await confirmBox({ title: '删除全部学习数据?', body: '<p>这台设备上的进度、金币、记忆都会删除,无法恢复。</p>', ok: '删除', danger: true }))) return;

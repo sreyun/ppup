@@ -66,6 +66,7 @@ function render() {
       },
       buy: async (el) => {
         const item = E.ITEMS.find((i) => i.id === el.dataset.id);
+        if (!item) return undefined;
         if (s.wallet.gold < item.price) return toast(`还差 ${item.price - s.wallet.gold} 金币,继续闯关就能攒够`, 'warn');
         const ok = await confirmBox({
           title: `买下“${item.name}”吗?`,
@@ -80,29 +81,38 @@ function render() {
         } catch (e) {
           toast(e.message, 'warn');
         }
-        return render();
+        return ctx.screen === 'shop' ? render() : undefined;
       },
       equip: (el) => {
-        const it = E.equipItem(s, el.dataset.id);
-        store();
-        toast(`已装备:${it.name}`, 'ok');
-        render();
+        try {
+          const it = E.equipItem(s, el.dataset.id);
+          store();
+          toast(`已装备:${it.name}`, 'ok');
+          render();
+        } catch (e) {
+          toast(e.message, 'warn');
+        }
       },
       ret: async (el) => {
         const ok = await confirmBox({ title: '退回这件商品?', body: '<p>会原价退回金币。</p>', ok: '退回' });
         if (!ok) return;
-        E.returnItem(s, el.dataset.id, now());
-        store();
-        toast('已原价退回', 'ok');
-        render();
+        try {
+          E.returnItem(s, el.dataset.id, now());
+          store();
+          toast('已原价退回', 'ok');
+        } catch (e) {
+          toast(e.message, 'warn');
+        }
+        if (ctx.screen === 'shop') render();
       },
       wish: async (el) => {
-        const w = s.wishes[Number(el.dataset.i)];
+        const w = (s.wishes || [])[Number(el.dataset.i)];
+        if (!w || w.status !== 'open') return;
         const ok = await confirmBox({ title: `兑换“${w.title}”?`, body: `<p>兑换后要等爸爸妈妈在家长端确认,确认时扣除 ${w.price} 金币。</p>`, ok: '兑换' });
         if (!ok) return;
         w.status = 'pending';
         store();
-        render();
+        if (ctx.screen === 'shop') render();
       },
     },
   );

@@ -1,5 +1,6 @@
 // 全局运行状态与页面切换。各页面模块只依赖这里,互相不直接导入,避免循环依赖。
 import { persist } from './state.js';
+import { stopSpeaking } from './voice.js';
 
 export const ctx = {
   save: null,
@@ -26,6 +27,7 @@ export function register(name, fn) {
 
 export function go(name, ...args) {
   if (!screens[name]) throw new Error(`没有这个页面:${name}`);
+  stopSpeaking();
   ctx.screen = name;
   window.scrollTo(0, 0);
   return screens[name](...args);

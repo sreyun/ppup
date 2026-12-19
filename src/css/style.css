@@ -298,12 +298,9 @@ input:focus, select:focus { border-color: var(--primary); outline: none; box-sha
 .foe-badge.rage { background: #ff6b6b; color: #fff; }
 .hero-wrap { position: relative; z-index: 2; width: 174px; height: 182px; transform-origin: 50% 92%; }
 .hero-art { width: 100%; height: 100%; display: block; overflow: visible; filter: drop-shadow(0 8px 8px rgba(20, 26, 60, 0.28)); }
-.hero-figure { animation: heroIdle 3.4s ease-in-out infinite; transform-origin: 50% 100%; transform-box: fill-box; }
 .hero-side::after { content: ''; order: 2; width: 74%; height: 14px; margin-top: -12px; border-radius: 50%; background: rgba(18, 24, 58, 0.24); filter: blur(2px); }
 .foe-art { position: relative; width: 204px; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% 90%; }
 .foe-art .monster { width: 100%; height: auto; display: block; overflow: visible; filter: drop-shadow(0 10px 8px rgba(20, 26, 60, 0.22)); }
-.monster-body { animation: foeHover 3s ease-in-out infinite; transform-origin: 50% 100%; transform-box: fill-box; }
-.foe-art > .monster .monster-body { animation: foeHover 3s ease-in-out infinite; }
 .boss-arena .foe-side { width: 224px; }
 .boss-arena .foe-art { width: 224px; }
 .foe-hp-row { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 2px; position: relative; z-index: 2; }
@@ -465,11 +462,10 @@ body.band-low .opt { font-size: 22px; min-height: 66px; }
 @media (max-width: 640px) {
   .battle-wrap { padding: 6px 10px 22px; }
   .hud { gap: 8px; padding: 4px 0 8px; }
-  .hud .icon-btn { width: 38px; height: 38px; }
+  .hud .icon-btn { width: 44px; height: 44px; }
   .hud-title b { font-size: 16px; }
   .hud-title .eyebrow { font-size: 10px; }
   .hud-stats { gap: 5px; }
-  .sfx-btn { display: none; }
   .pill { font-size: 12px; padding: 2px 8px; }
   .combo-mini { display: none; }
   .arena { height: 292px; }

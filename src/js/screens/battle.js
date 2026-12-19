@@ -4,7 +4,7 @@ import { ctx, go, register, now, store, band } from '../ctx.js';
 import { mount, bind, esc, toast, closeModal, talk, compose, scriptLine, sleep, confirmBox, skinColor } from '../ui.js';
 import { icon } from '../icons.js';
 import { portrait, heroArt, monsterSvg, regionScene, clockFace, shapeFigure, fractionFigure, itemsFigure, angleFigure, barsFigure } from '../art.js';
-import { findStage, kpName } from '../content/index.js';
+import { kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import * as C from '../combat.js';
 import { say, detectMood, rememberSession } from '../companion.js';
@@ -89,7 +89,7 @@ function frame() {
         s2.settings.sfx = !s2.settings.sfx;
         setSfxEnabled(s2.settings.sfx);
         store();
-        renderStatus();
+        renderSfxButton();
         toast(s2.settings.sfx ? '战斗音效已打开' : '战斗音效已关闭');
       },
     },
@@ -227,28 +227,42 @@ function renderSkills() {
   const fullHearts = sid === 'review' && b.hearts >= b.maxHearts;
   const skillDisabled = b.insp < cls.skill.cost || b.locked || active || fullHearts || !q;
   const canElim = q && q.type === 'choice' && b.insp >= 40 && !b.locked && !b.eliminated;
-  const micOk = s.settings.voiceChat && recognitionSupported() && b.voiceFails < 2;
+  const micOk = s.settings.voiceChat && recognitionSupported() && b.voiceFails < 2 && (!q || q.type !== 'multi');
   const mic = micOk ? `<button class="skill mic" data-act="micdown" data-evt="pointerdown">${icon('mic')}<span>按住说答案</span><small>也可以读选项</small></button>` : '';
   const skillIcon = s.profile.classId === 'sword' ? 'sword' : s.profile.classId === 'shield' ? 'shield' : 'leaf';
   const skillNote = active ? '已蓄势' : fullHearts ? '生命已满' : `${cls.skill.cost} 灵感`;
   el.innerHTML = `<div class="insp"><span>${icon('sparkle', { size: 15 })}灵感</span><span class="pbar insp-bar"><i style="width:${b.insp}%"></i></span><b>${b.insp}</b><span class="insp-tip">答对 +20</span></div>
     <div class="skills">
       <button class="skill" data-act="read" ${q && s.settings.voice ? '' : 'disabled'} title="听小星读题">${icon('speaker')}<span>读题</span><small>听一遍题目</small></button>
-      <button class="skill" data-act="help" ${b.helpLeft > 0 && !b.locked && q ? '' : 'disabled'} title="请小星给一个方向提示">${icon('help')}<span>请教小星</span><small>本题剩 ${b.helpLeft} 次</small></button>
+      <button class="skill" data-act="help" ${b.helpLeft > 0 && !b.locked && q ? '' : 'disabled'} title="请小星给一个方向提示">${icon('help')}<span>请教小星</span><small>本关剩 ${b.helpLeft} 次</small></button>
       <button class="skill" data-act="elim" ${canElim ? '' : 'disabled'} title="花 40 灵感排除一个错误选项">${icon('eye')}<span>灵光一闪</span><small>${b.eliminated ? '已排除一个' : '40 灵感'}</small></button>
       <button class="skill accent ${active ? 'armed' : ''}" data-act="cls" ${!skillDisabled ? '' : 'disabled'} title="${esc(cls.skill.desc)}">${icon(skillIcon)}<span>${cls.skill.name}</span><small>${skillNote}</small></button>
       ${mic}
     </div>`;
   bind(el, { help: useHelp, elim: useEliminate, cls: useClassSkill, read: () => readQuestion(), micdown: micDown });
+  const micBtn = el.querySelector('.skill.mic');
+  if (micBtn) {
+    micBtn.addEventListener('keydown', (e) => {
+      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+        e.preventDefault();
+        micDown(micBtn);
+      }
+    });
+    micBtn.addEventListener('keyup', (e) => {
+      if ((e.key === ' ' || e.key === 'Enter') && micCleanup) {
+        e.preventDefault();
+        micCleanup();
+      }
+    });
+  }
 }
 
 // ---------------- 语音作答 ----------------
-let listener = null;
 let micCleanup = null;
 function micDown(el) {
   const b = ctx.battle;
   const q = b && b.q;
-  if (!q || b.locked || !recognitionSupported()) return;
+  if (!q || q.type === 'multi' || b.locked || !recognitionSupported()) return;
   if (micCleanup) micCleanup();
   el.classList.add('on');
   const label = el.querySelector('span');
@@ -260,16 +274,16 @@ function micDown(el) {
     toast('这个浏览器暂时不能语音识别,可以点选项或用键盘', 'warn');
     return;
   }
-  listener = l;
   const up = () => {
-    if (!el.isConnected) return;
-    el.classList.remove('on');
-    const sp = el.querySelector('span');
-    if (sp) sp.textContent = '按住说答案';
-    if (l) l.stop();
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', up);
     micCleanup = null;
+    if (l) l.stop();
+    if (el.isConnected) {
+      el.classList.remove('on');
+      const sp = el.querySelector('span');
+      if (sp) sp.textContent = '按住说答案';
+    }
   };
   micCleanup = up;
   window.addEventListener('pointerup', up);
@@ -560,7 +574,7 @@ async function submit(given, viaVoice = false) {
   b.locked = true;
   b.viaVoice = !!viaVoice;
   const correct = E.checkAnswer(q, given);
-  E.recordAnswer(ctx.save, { correct, attemptNo: b.attempt }, t);
+  E.recordAnswer(ctx.save, { correct, attemptNo: C.attemptNoFor(b) }, t);
   markOption(given, correct);
   lockInputs();
   if (correct) await onCorrect(given, t);
@@ -601,7 +615,6 @@ async function onCorrect(given, t) {
       await playPhaseBanner(phase, b);
       if (!alive(b)) return;
       renderFoe({ enter: false });
-      renderQuestion();
       renderSkills();
     }
   }
@@ -805,7 +818,6 @@ async function onWrong(given, t) {
   showAnswer();
   renderSkills();
   store();
-  const mis = res.mis;
   const m = res.monster;
   if (res.events.includes('guarded')) toast('坚守生效:这次没有掉血', 'ok');
   else if (res.events.includes('blocked')) toast('护盾挡住了这一下', 'ok');
@@ -815,7 +827,7 @@ async function onWrong(given, t) {
   if (!m.boss) {
     renderFoe({ fled: true });
     if (!b.review) await talk(say(s, 'star', 'flee', {}, t));
-    else await talk(say(s, 'star', b.reviewOutcome === 'failed' ? '这次又没认出它……我把它记好了,过几天再来。' : '它又溜走了,下次再来。', 'worry'));
+    else await talk(scriptLine('star', b.reviewOutcome === 'failed' ? '这次又没认出它……我把它记好了,过几天再来。' : '它又溜走了,下次再来。', 'worry'));
   }
   if (!alive(b)) return;
   if (detectMood(b) === 'frustrated' && C.battleOutcome(b) === 'ongoing') await onFrustrated();
@@ -1015,11 +1027,6 @@ function finish(outcome, { retreated = false, timedOut = false } = {}) {
     res.firstTryRate = Math.round((b.firstTry / answered) * 100);
     res.stars = E.calcStars({ cleared, firstTryRate: b.firstTry / answered, usedHelp: b.usedHelp, isBoss: b.isBoss });
     const rec = s.stages[b.stage.id] || { stars: 0, clears: 0, fails: 0 };
-    // 每天的答题数与一次答对数:用来估计孩子的水平,让每关题量稳定在目标值附近
-    const day = E.dayRecord(s, t);
-    day.answered += b.asked;
-    day.firstTry += b.firstTry;
-    day.correct += b.correctCount;
     if (cleared) {
       res.newStars = Math.max(0, res.stars - rec.stars);
       const firstClear = rec.clears === 0;

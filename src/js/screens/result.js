@@ -25,7 +25,6 @@ function outcomeCopy(res, b) {
   }
   if (res.reason === 'all_fled') return { title: '怪物全跑掉了…', sub: '一只都没打败,这一关不算通关。它们都进了逃跑名册,过几天会回来。', kind: 'lose', icon: 'refresh' };
   if (res.reason === 'hearts') return { title: '生命用完了…', sub: '没关系,先看看刚才的题和逃跑的怪,休息一下再来。', kind: 'lose', icon: 'heart' };
-  if (res.retreated) return { title: '已撤回营地', sub: '已经得到的经验和金币都保留,这一关要重新挑战。', kind: 'retreat', icon: 'flag' };
   if (res.timedOut) return { title: '今天的这一关先打到这里', sub: '学习时间到啦,下次回来接着挑战。', kind: 'retreat', icon: 'clock' };
   return { title: '撤退修整', sub: '没关系,休息一下再来,怪物跑不掉的。', kind: 'retreat', icon: 'flag' };
 }
@@ -91,7 +90,7 @@ function render(res, b) {
         ${res.levelUps ? `<div class="levelup">${icon('trophy', { size: 18 })}升到了 ${s.hero.level} 级</div>` : ''}
         ${goals}
       </section>
-      <section class="panel"><div class="speaker-row"><div class="face-lg" data-face="star">${portrait('star', copy.kind === 'win' ? 'proud' : copy.kind === 'lose' ? 'encourage' : 'happy')}</div><div id="talk" class="talk"></div></div></section>
+      <section class="panel"><div class="speaker-row"><div class="face-lg" data-face="star">${portrait('star', copy.kind === 'win' ? 'proud' : copy.kind === 'lose' ? 'encourage' : 'happy')}</div><div id="talk" class="talk" aria-live="polite"></div></div></section>
       <section class="panel"><div class="panel-head"><h3>掌握度变化</h3><span class="muted small">80 分以上为“已掌握”</span></div><ul class="mastery-list">${mastery}</ul></section>
       ${fled}
       <div class="btns end">
@@ -107,7 +106,7 @@ function render(res, b) {
     },
   );
   const line = resultLine(res, b, copy);
-  if (line) talk(line).then(() => (res.levelUps ? talk(say(s, 'star', 'level_up', { n: s.hero.level }, now())) : null));
+  if (line) talk(line).then(() => (ctx.screen === 'result' && res.levelUps ? talk(say(s, 'star', 'level_up', { n: s.hero.level }, now())) : null));
   store();
 }
 

@@ -98,10 +98,21 @@ test('情绪判断只看答题行为', () => {
   assert.equal(detectMood({ streakWrong: 1, fastStreak: 1, streakRight: 1 }), null);
 });
 
-test('朗读文本:算式符号读成口语,长句按标点拆开', () => {
+test('朗读文本:算式符号读成口语,长句按标点拆开(含中文全角标点)', () => {
   assert.equal(speakable('24 × 3 = ?'), '24 乘 3 等于多少');
   assert.equal(speakable('(  ) + 13 = 40'), '括号里填什么 加 13 等于 40');
   assert.equal(speakable('7.2 ÷ 0.8'), '7.2 除以 0.8');
-  const parts = splitSentences('答对啦。你是怎么想到的?我们继续!');
-  assert.deepEqual(parts, ['答对啦。', '你是怎么想到的?', '我们继续!']);
+  const parts = splitSentences('答对啦。你是怎么想到的？我们继续！真棒；加油。');
+  assert.deepEqual(parts, ['答对啦。', '你是怎么想到的？', '我们继续！', '真棒；', '加油。']);
+  const longSentence = '今天天气非常晴朗，微风轻轻吹过校园的操场和操场边的大树，大家都在开心地做游戏准备迎接新挑战。';
+  assert.ok(splitSentences(longSentence).length >= 2, '超过 40 字的长句应按中文全角逗号拆分');
+});
+
+test('语音作答:多选题不误判为数字提交,闲聊记住喜好时去掉中文全角标点', () => {
+  const multiQ = { type: 'multi', options: ['甲', '乙', '丙', '丁'], answers: [0, 1] };
+  assert.equal(matchVoice(multiQ, [{ text: '1', confidence: 0.9 }]), null);
+  const s = fresh();
+  s.companion.memory.favorite = '';
+  chatReply(s, '我最喜欢画画！', T0, 1);
+  assert.equal(s.companion.memory.favorite, '画画');
 });

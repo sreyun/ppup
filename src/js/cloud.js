@@ -230,6 +230,7 @@ async function syncActiveModel(activeId) {
 // 列出全部已保存配置;返回 {configs, activeId}
 export async function listModelConfigs() {
   const data = await request('GET', '/api/model-configs');
+  await syncActiveModel(data.activeId || '');
   return { configs: Array.isArray(data.configs) ? data.configs : [], activeId: data.activeId || '' };
 }
 
@@ -247,11 +248,13 @@ export async function saveModelConfig(editingId, config) {
   let data;
   if (editingId) data = await request('PUT', '/api/model-configs', { id: editingId, ...payload });
   else data = await request('POST', '/api/model-configs', payload);
+  await syncActiveModel(data.activeId || '');
   return { config: data.config, configs: Array.isArray(data.configs) ? data.configs : [], activeId: data.activeId || '' };
 }
 
 export async function deleteModelConfig(id) {
   const data = await request('POST', '/api/model-configs/delete', { id });
+  await syncActiveModel(data.activeId || '');
   return { configs: Array.isArray(data.configs) ? data.configs : [], activeId: data.activeId || '' };
 }
 

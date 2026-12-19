@@ -48,7 +48,7 @@ function render() {
         <div class="kpi"><b>${active.length - dueN}</b><span>还在冷却</span></div>
         <div class="kpi ok"><b>${defeated}</b><span>已永久赶走</span></div>
       </div>
-      <div class="chips filter">${Object.entries(SUBJECTS).map(([k, v]) => `<button class="chip-btn ${f === k ? 'on' : ''}" data-act="filter" data-f="${k}">${v}</button>`).join('')}</div>
+      <div class="chips filter">${Object.entries(SUBJECTS).map(([k, v]) => `<button class="chip-btn ${f === k ? 'on' : ''}" data-act="filter" data-f="${k}" aria-pressed="${f === k}">${v}</button>`).join('')}</div>
       ${cards || `<div class="empty">${icon('check', { size: 28 })}<b>${active.length ? '这个学科没有逃跑的怪' : '名册是空的'}</b><span class="muted">${active.length ? '换个学科看看' : '一只逃跑的怪都没有,继续保持!'}</span></div>`}
     </main>`,
     {
@@ -57,7 +57,10 @@ function render() {
         ctx.wbFilter = el.dataset.f;
         render();
       },
-      fight: (el) => go('battle', null, s.wrongBook[el.dataset.k]),
+      fight: (el) => {
+        const entry = s.wrongBook[el.dataset.k];
+        if (entry) go('battle', null, entry);
+      },
     },
   );
 }

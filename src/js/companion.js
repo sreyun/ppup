@@ -224,7 +224,7 @@ export function chatReply(save, rawText, now, round) {
   }
   const like = text.match(/我(?:最)?(?:喜欢|爱)(.{1,12})/);
   if (like) {
-    const thing = like[1].replace(/[。!!,,?? ]+$/, '');
+    const thing = like[1].replace(/[。！!，,？? ]+$/, '');
     rememberFact(save, `喜欢${thing}`, now);
     if (!save.companion.memory.favorite) save.companion.memory.favorite = thing;
     return reply(`原来你喜欢${thing}!我记住啦,下次见面我还会问你。`, 'happy');
@@ -236,7 +236,7 @@ export function chatReply(save, rawText, now, round) {
   }
   if (/(你好|嗨|哈喽|hello)/i.test(text)) return reply(`你好呀,${name}!今天想先打哪只怪?`, 'happy');
   if (/(为什么|怎么|是什么)/.test(text)) {
-    return reply('这个问题问得好!答题的时候点“为什么”,墨老师会仔细讲。自由提问要等下一个版本才开放。', 'think');
+    return reply('这个问题问得好!答题时可以点“请教小星”看思路,如果家长开通了自由提问,也可以回主界面直接问墨老师哦。', 'think');
   }
   if (round >= 3) return reply('我们聊了好一会儿啦,去闯一关吧,回来再接着聊!', 'playful', { end: true });
   return reply(pick(Math.random, ['嗯嗯,我在听。', `真的吗?${name},再多说一点。`, '哈哈,你说得真有意思。']), 'playful');
