@@ -23,7 +23,7 @@ for (const f of files) {
 
 const html = readFileSync('index.html', 'utf8');
 for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
-  if (/^https?:/.test(m[1])) continue;
+  if (/^(https?:|data:)/.test(m[1])) continue;
   if (!existsSync(m[1])) {
     failed += 1;
     console.error(`index.html 引用的文件不存在:${m[1]}`);

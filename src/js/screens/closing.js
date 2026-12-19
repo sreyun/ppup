@@ -1,6 +1,6 @@
 // 收尾:时间到、不在可用时段,或孩子自己选择“今天到这里”
 import { ctx, go, register, now, store } from '../ctx.js';
-import { mount, talk } from '../ui.js';
+import { mount, talk, toast } from '../ui.js';
 import { icon } from '../icons.js';
 import { portrait } from '../art.js';
 import { say } from '../companion.js';
@@ -39,7 +39,15 @@ function render(reason) {
     </main>`,
     {
       back: () => {
+        // 自己选择的“今天到这里”:重新开一节计时;已经到每日上限时不能绕过,需要家长延长
+        const s2 = ctx.save;
+        if (s2.daily.minutes >= s2.settings.dailyMinutes) {
+          toast('今天的每日学习时长已经用完啦,请家长在家长端延长后再继续', 'warn');
+          return;
+        }
+        ctx.session.activeMs = 0;
         ctx.session.closed = false;
+        ctx.session.lastTick = now();
         go('hub');
       },
       parent: () => go('parentGate', 'parent'),

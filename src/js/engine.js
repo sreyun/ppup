@@ -40,8 +40,9 @@ export function createSave({ grade, term = '上', nickname, classId, favorite, p
   return {
     version: SAVE_VERSION,
     createdAt: now,
+    updatedAt: now,
     parent: { pinHash, consentAt: now },
-    settings: { sessionMinutes: grade <= 2 ? 15 : 25, dailyMinutes: grade <= 2 ? 30 : 45, windowStart: 7, windowEnd: 21, voice: true, voiceChat: true, demoDue: false },
+    settings: { sessionMinutes: grade <= 2 ? 15 : 25, dailyMinutes: grade <= 2 ? 30 : 45, windowStart: 7, windowEnd: 21, voice: true, sfx: true, voiceChat: true, aiTutor: false, demoDue: false },
     profile: { nickname, grade, term, classId },
     hero: { level: 1, exp: 0 },
     wallet: { gold: 0, tickets: 0 },

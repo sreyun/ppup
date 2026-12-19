@@ -12,11 +12,62 @@ export function loadSave(now) {
     if (!s || s.version !== SAVE_VERSION) return null;
     pruneAnswered(s, now);
     decayMastery(s, now);
+    normalizeSave(s);
     ensureDaily(s, now);
     return s;
   } catch (_) {
     return null;
   }
+}
+
+// 兼容早期版本存档:补齐后来新增的设置与字段,避免旧存档打开后缺字段报错
+export function normalizeSave(s) {
+  if (!s || typeof s !== 'object') return s;
+  s.settings = s.settings || {};
+  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
+    if (s.settings[k] === undefined || s.settings[k] === null) s.settings[k] = v;
+  }
+  s.profile = s.profile || {};
+  s.profile.term = s.profile.term || '上';
+  if (typeof s.updatedAt !== 'number') s.updatedAt = s.createdAt || Date.now();
+  s.wallet = s.wallet || { gold: 0, tickets: 0 };
+  if (typeof s.wallet.tickets !== 'number') s.wallet.tickets = 0;
+  s.inventory = s.inventory || [];
+  s.equipped = s.equipped || { weapon: null, skin: 'default' };
+  s.dialogueLog = s.dialogueLog || [];
+  s.answered = s.answered || {};
+  s.mastery = s.mastery || {};
+  s.wrongBook = s.wrongBook || {};
+  s.stages = s.stages || {};
+  s.ledger = s.ledger || [];
+  s.wishes = s.wishes || [];
+  s.attention = s.attention || [];
+  s.companion = s.companion || {};
+  s.companion.memory = s.companion.memory || { favorite: '', facts: [], lastSummary: null };
+  s.companion.memory.facts = s.companion.memory.facts || [];
+  s.companion.usedLines = s.companion.usedLines || {};
+  s.companion.album = s.companion.album || [];
+  s.companion.tips = s.companion.tips || [];
+  return s;
+}
+
+const DEFAULT_SETTINGS = {
+  sessionMinutes: 15,
+  dailyMinutes: 30,
+  windowStart: 7,
+  windowEnd: 21,
+  voice: true,
+  sfx: true,
+  voiceChat: true,
+  aiTutor: false,
+  demoDue: false,
+};
+
+// 云端同步下载的存档先做校验与补全,再替换本地
+export function validateCloudSave(data) {
+  if (!data || typeof data !== 'object' || data.version !== SAVE_VERSION) return null;
+  if (!data.profile || typeof data.profile.grade !== 'number') return null;
+  return normalizeSave(data);
 }
 
 export function persist(save) {

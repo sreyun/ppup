@@ -10,6 +10,9 @@ export const ctx = {
   parentTab: 'overview',
   wbFilter: 'all',
   chatRound: 0,
+  cloudMode: 'login',
+  cloudBusy: false,
+  cloudNotice: '',
   session: { start: Date.now(), lastTick: Date.now(), activeMs: 0, sinceBreak: 0, timeUp: false, closed: false, greeted: false },
 };
 
@@ -29,7 +32,10 @@ export function go(name, ...args) {
 export const now = () => Date.now();
 
 export function store() {
-  if (ctx.save) persist(ctx.save);
+  if (ctx.save) {
+    ctx.save.updatedAt = now();
+    persist(ctx.save);
+  }
 }
 
 export function band() {

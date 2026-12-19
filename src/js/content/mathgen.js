@@ -2,6 +2,7 @@
 // 每道题带三级提示(方向、步骤、示范)和错误选项对应的错因,供导师有针对性地追问。
 import { makeRng, randInt, pick, shuffle, fmtNum } from '../util.js';
 import { NAMES, THINGS, CN, koujue, pad, dec } from './mathkit.js';
+import { MORE_GENERATORS } from './mathgen_more.js';
 
 // ---------- 二年级:100 以内加减法 ----------
 function g2AddSub(rng, d) {
@@ -560,6 +561,7 @@ export const GENERATORS = {
   'g5.math.decdiv': g5DecDiv,
   'g5.math.equation': g5Equation,
 };
+Object.assign(GENERATORS, MORE_GENERATORS);
 
 // 把生成结果整理成统一的题目对象。
 // 低年级一律选择题;五年级 2 星及以上的计算题用数字键盘填空。

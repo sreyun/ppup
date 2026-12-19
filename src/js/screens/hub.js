@@ -6,6 +6,7 @@ import { portrait, ring } from '../art.js';
 import { courseOf, kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import { openingLine } from '../companion.js';
+import { cloudSnapshot } from '../cloud.js';
 
 function inWindow(t) {
   const s = ctx.save.settings;
@@ -109,6 +110,8 @@ function render(first = false) {
   ctx.hubRegion = region.id;
   const p = E.regionProgress(s, region);
   const due = E.dueWrongs(s, t, true).length;
+  const cs = cloudSnapshot();
+  const canAsk = !!(cs.config.ai && cs.loggedIn && s.settings.aiTutor);
   mount(
     `${appBar('hub')}
     <main class="page hub">
@@ -119,6 +122,7 @@ function render(first = false) {
         ${todayPanel()}
         ${goalsPanel()}
         ${due ? `<button class="panel cta-due" data-act="wb">${icon('book', { size: 20 })}<span><b>${due} 只逃跑的怪回来了</b><span class="small">现在去回访,连续答对两次就能永久赶走它</span></span>${icon('play', { size: 16 })}</button>` : ''}
+        ${canAsk ? `<button class="panel cta-ai" data-act="tutor">${icon('sparkle', { size: 20 })}<span><b>有不懂的?问墨老师</b><span class="small">自由提问已开启:墨老师会先给思路,不直接报答案</span></span>${icon('play', { size: 16 })}</button>` : ''}
         <button class="btn ghost block" data-act="finish">${icon('clock', { size: 16 })}今天到这里</button>
       </aside>
       <section class="hub-main">
@@ -146,6 +150,7 @@ function render(first = false) {
         render();
       },
       wb: () => go('wrongbook'),
+      tutor: () => go('tutor'),
       finish: () => go('closing', 'self'),
     },
   );
@@ -161,3 +166,10 @@ function render(first = false) {
 }
 
 register('hub', render);
+
+// 页面刷新后若本机还存着家长登录令牌,账号恢复完成时补上“问墨老师”入口,但不打断开场朗读
+window.addEventListener('ppup-cloud-ready', () => {
+  if (ctx.screen !== 'hub' || !ctx.save || document.querySelector('.modal-mask')) return;
+  if (!ctx.session.greeted) return;
+  render();
+});
