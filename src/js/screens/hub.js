@@ -1,6 +1,7 @@
 // 主城(闯关地图):左侧“今天”面板(英雄展示与换职、导师问候、三个小目标、今日学习),右侧区域主题画卷与关卡路线。
 import { ctx, go, register, now, store, band } from '../ctx.js';
-import { mount, esc, talk, appBar, appBarHandlers, stars, bar, modal, closeModal, toast, skinColor } from '../ui.js';
+import { mount, esc, talk, scriptLine, appBar, appBarHandlers, stars, bar, modal, closeModal, toast, skinColor } from '../ui.js';
+import { sfx } from '../sfx.js';
 import { icon, REGION_ICON } from '../icons.js';
 import { portrait, heroArt, ring, regionScene } from '../art.js';
 import { courseOf, kpName } from '../content/index.js';
@@ -23,6 +24,23 @@ function stageUnlocked(region, idx) {
 
 function nextStage(region) {
   return region.stages.findIndex((st, i) => stageUnlocked(region, i) && !(ctx.save.stages[st.id] && ctx.save.stages[st.id].stars > 0));
+}
+
+function parentNoteCard() {
+  const n = ctx.save.parentNote;
+  if (!n || !n.text) return '';
+  const acked = !!n.ackAt;
+  return `<section class="panel parent-note-card ${acked ? 'acked' : 'fresh'}">
+    <div class="pnc-head">
+      <span class="pnc-badge">${icon('heart', { size: 14, fill: true })}来自${esc(n.from || '爸爸妈妈')}的星光纸条</span>
+      ${acked ? '<span class="tag ok">已回抱抱</span>' : '<span class="tag accent">新留言</span>'}
+    </div>
+    <p class="pnc-text">“${esc(n.text)}”</p>
+    <div class="pnc-actions">
+      <button class="btn ghost sm" data-act="readnote">${icon('speaker', { size: 14 })}听小星念一念</button>
+      ${!acked ? `<button class="btn primary sm" data-act="acknote">${icon('heart', { size: 14 })}收到啦,回个抱抱</button>` : ''}
+    </div>
+  </section>`;
 }
 
 function heroCard(t) {
@@ -198,6 +216,7 @@ function render(first = false) {
     <main class="page hub">
       <aside class="hub-side">
         ${heroCard(t)}
+        ${parentNoteCard()}
         <section class="panel greet">
           <div class="speaker-row"><div class="face-lg" data-face="tutor">${portrait('tutor', 'happy')}</div><div id="talk" class="talk" aria-live="polite"></div></div>
         </section>
@@ -231,6 +250,19 @@ function render(first = false) {
         render();
       },
       switchcls: openClassSwitchModal,
+      readnote: () => {
+        const n = s.parentNote;
+        if (!n) return;
+        talk(scriptLine('star', `${s.profile.nickname},${n.from}给你留了一张星光纸条:“${n.text}”`, 'happy'));
+      },
+      acknote: () => {
+        if (E.ackParentNote(s, now())) {
+          store();
+          sfx('sparkle');
+          toast('已经把暖暖的抱抱传给爸爸妈妈啦!', 'ok');
+          render();
+        }
+      },
       stage: (el) => go('battle', el.dataset.s),
       goal: (el) => {
         E.chooseGoal(s, el.dataset.g);

@@ -308,3 +308,15 @@ test('每日免费切换职业:每天限换一次,次日可再换', () => {
   assert.equal(E.switchClass(s, 'medic', T0 + DAY), true);
   assert.equal(s.profile.classId, 'medic');
 });
+
+test('亲子加油纸条:家长留言、孩子回抱抱与清空', () => {
+  const s = fresh();
+  assert.ok(E.PARENT_NOTE_PRESETS.length >= 4);
+  const note = E.setParentNote(s, { from: '妈妈', text: '看到你遇到难题没有放弃,真棒!' }, T0);
+  assert.equal(note.from, '妈妈');
+  assert.equal(note.ackAt, 0);
+  assert.equal(E.ackParentNote(s, T0 + 1000), true);
+  assert.equal(s.parentNote.ackAt, T0 + 1000);
+  assert.equal(E.setParentNote(s, { text: '   ' }, T0 + 2000), null);
+  assert.equal(s.parentNote, null);
+});

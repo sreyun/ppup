@@ -50,6 +50,31 @@ export function switchClass(save, classId, now) {
   return true;
 }
 
+// 育儿专家推荐的「过程表扬」亲子加油纸条预设(表扬努力、策略与坚持,而非空洞夸聪明)
+export const PARENT_NOTE_PRESETS = [
+  '看到你遇到难题没有放弃,肯一步步动脑筋想办法,真为你骄傲!',
+  '今天坚持打卡闯关啦,专注认真的样子最棒,爸爸妈妈一直陪着你!',
+  '做错题也没关系,敢于再试一次、把错题怪赶走就是最大的进步!',
+  '你的课外阅读越来越细心了,晚上讲一个今天读到的有趣故事给我们听吧!',
+];
+
+export function setParentNote(save, { from = '爸爸妈妈', text = '' }, now) {
+  const clean = String(text || '').trim().slice(0, 80);
+  if (!clean) {
+    save.parentNote = null;
+    return null;
+  }
+  const who = String(from || '爸爸妈妈').trim().slice(0, 10) || '爸爸妈妈';
+  save.parentNote = { from: who, text: clean, at: now, ackAt: 0 };
+  return save.parentNote;
+}
+
+export function ackParentNote(save, now) {
+  if (!save.parentNote) return false;
+  save.parentNote.ackAt = now;
+  return true;
+}
+
 // ---------------- 存档 ----------------
 export function createSave({ grade, term = '上', nickname, classId, favorite, pinHash, now }) {
   return {

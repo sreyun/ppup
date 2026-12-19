@@ -986,3 +986,125 @@ body {
   .confetti-dot, .shockwave { animation: none !important; opacity: 0; }
   .node-card:hover { transform: none; }
 }
+
+
+/* ================= 育儿护眼与益智沉浸视觉重构 ================= */
+
+/* 1. 护眼暖米纸质底色,降低长时间阅读眩光 */
+:root {
+  --bg: #f6f3ea;
+  --surface: #fffdf8;
+}
+body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(circle at 10% 6%, rgba(59, 91, 219, 0.06), transparent 34%),
+    radial-gradient(circle at 90% 10%, rgba(232, 155, 60, 0.08), transparent 36%),
+    radial-gradient(circle at 50% 96%, rgba(124, 58, 237, 0.05), transparent 40%);
+}
+.panel, .qcard, .card {
+  background: var(--surface);
+  box-shadow: 0 3px 14px rgba(34, 42, 74, 0.05);
+}
+
+/* 2. 亲子共学「爸妈的星光加油纸条」 */
+.parent-note-card {
+  background: linear-gradient(135deg, #fff9ec 0%, #fff1f2 100%);
+  border: 1.5px solid #ffd8a8;
+  padding: 14px 16px;
+}
+.parent-note-card.fresh {
+  box-shadow: 0 6px 18px rgba(240, 140, 0, 0.12);
+}
+.pnc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.pnc-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: #c92a2a; }
+.pnc-text { margin: 0 0 10px; font-size: 14px; line-height: 1.65; color: #3d2c1e; font-weight: 500; }
+.pnc-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* 3. 绘本羊皮纸课外阅读书页卡片 */
+.passage.storybook {
+  background: linear-gradient(180deg, #fffbf0 0%, #fdf5e2 100%);
+  border: 1px solid #ecd9b0;
+  border-left: 5px solid #e6a23c;
+  border-radius: 14px;
+  padding: 14px 18px;
+  margin-bottom: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 2px 8px rgba(138, 102, 42, 0.06);
+}
+.passage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed #e7d3a7;
+  font-size: 13px;
+  font-weight: 700;
+  color: #8c5a18;
+}
+.passage-head > span { display: inline-flex; align-items: center; gap: 5px; }
+.passage-body {
+  font-size: 16px;
+  line-height: 1.88;
+  letter-spacing: 0.02em;
+  color: #2f261b;
+}
+body.band-low .passage-body { font-size: 18px; line-height: 1.95; }
+
+/* 4. 自然打字机显字光标(点击气泡可立刻完整显示) */
+.bubble.typing-in { cursor: pointer; }
+.bubble.typing-in .text::after {
+  content: '▍';
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--primary);
+  opacity: 0.7;
+  animation: caretBlink 0.7s steps(2) infinite;
+}
+@keyframes caretBlink { 50% { opacity: 0; } }
+
+/* 5. 英雄连击觉醒温润光环(3/5/8 连击分级,无刺眼频闪) */
+#hero::before {
+  content: '';
+  position: absolute;
+  inset: 14px -8px -4px;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+#hero[data-combo-tier="1"]::before {
+  opacity: 0.55;
+  background: radial-gradient(circle, rgba(255, 212, 59, 0.32) 0%, rgba(255, 212, 59, 0) 70%);
+}
+#hero[data-combo-tier="2"]::before {
+  opacity: 0.8;
+  background: radial-gradient(circle, rgba(255, 196, 61, 0.45) 0%, rgba(116, 143, 252, 0.18) 52%, transparent 72%);
+}
+#hero[data-combo-tier="3"]::before {
+  opacity: 1;
+  background: radial-gradient(circle, rgba(255, 212, 59, 0.55) 0%, rgba(151, 117, 250, 0.28) 54%, transparent 75%);
+  animation: auraBreath 2.6s ease-in-out infinite;
+}
+@keyframes auraBreath { 0%, 100% { transform: scale(0.96); } 50% { transform: scale(1.06); } }
+
+/* 6. 战斗选项与题卡认知聚焦优化 */
+.qcard {
+  border-radius: 20px;
+  border: 1.5px solid #e6e2d8;
+}
+.opt {
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+.opt:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(59, 91, 219, 0.1);
+}
+.opt:not(:disabled):active {
+  transform: translateY(0) scale(0.99);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble.typing-in .text::after, #hero[data-combo-tier="3"]::before { animation: none !important; }
+}

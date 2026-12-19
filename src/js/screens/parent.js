@@ -87,6 +87,16 @@ function overview() {
     </div>
     <section class="panel"><div class="panel-head"><h3>需要关注</h3><span class="muted small">孩子在聊天或提问中提到可能让他不安、否定自己或需要引导的内容</span></div>
       ${att.length ? `<ul class="list">${att.map((a) => `<li><span class="tag ${a.flag === 'distress' ? 'hot' : ''}">${a.flag === 'distress' ? '可能不安' : a.flag === 'self_down' ? '否定自己' : '安全引导'}</span><span>“${esc(a.text)}”</span><span class="muted small">${new Date(a.t).toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted">暂无</p>'}
+    </section>
+    <section class="panel form">
+      <div class="panel-head"><h3>给孩子的星光加油纸条</h3><span class="muted small">育儿提示:夸赞孩子的专注、方法与坚持,比夸“聪明”更能建立成长型思维</span></div>
+      ${s.parentNote ? `<div class="notice">${esc(s.parentNote.from)}当前留言:“${esc(s.parentNote.text)}” · ${s.parentNote.ackAt ? '孩子已经看到并回了一个抱抱 ❤️' : '等待孩子在主城打开'}</div>` : ''}
+      <div class="field-row">
+        <label class="field"><span>署名</span><input id="pnFrom" maxlength="10" value="${esc((s.parentNote && s.parentNote.from) || '爸爸妈妈')}" placeholder="例如 妈妈 / 爸爸"></label>
+        <label class="field"><span>鼓励的话(最多 80 字,留空清除)</span><input id="pnText" maxlength="80" value="${esc((s.parentNote && s.parentNote.text) || '')}" placeholder="写一句具体表扬孩子今天努力的话…"></label>
+      </div>
+      <div class="chips">${E.PARENT_NOTE_PRESETS.map((p, i) => `<button class="chip-btn sm" type="button" data-act="pnpreset" data-i="${i}">模板 ${i + 1}</button>`).join('')}</div>
+      <div class="btns"><button class="btn primary" data-act="pnsave">放到孩子的主城</button>${s.parentNote ? '<button class="btn ghost" data-act="pnclear">撤回纸条</button>' : ''}</div>
     </section>`;
 }
 
@@ -611,6 +621,25 @@ function render() {
         s.settings.voiceRate = Number(document.getElementById('vr').value);
         store();
         toast('已保存', 'ok');
+      },
+      pnpreset: (el) => {
+        const text = E.PARENT_NOTE_PRESETS[Number(el.dataset.i)];
+        const inp = document.getElementById('pnText');
+        if (inp && text) inp.value = text;
+      },
+      pnsave: () => {
+        const from = document.getElementById('pnFrom')?.value || '爸爸妈妈';
+        const text = document.getElementById('pnText')?.value || '';
+        const saved = E.setParentNote(s, { from, text }, now());
+        store();
+        toast(saved ? '星光加油纸条已放到孩子的主城啦!' : '已清空加油纸条', 'ok');
+        render();
+      },
+      pnclear: () => {
+        E.setParentNote(s, { text: '' }, now());
+        store();
+        toast('已撤回加油纸条', 'ok');
+        render();
       },
       wishadd: () => {
         const title = document.getElementById('wt').value.trim();

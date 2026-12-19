@@ -14,6 +14,13 @@ import { makeRng, newSeed } from '../util.js';
 import { sfx, setSfxEnabled } from '../sfx.js';
 
 const SOURCE_LABEL = { new: '新知识', review: '复习', wrong: '老对手' };
+const REGION_INTRO = {
+  math: '齿轮咔嗒作响,数塔城的机关正在等你破解!',
+  chn: '墨香阵阵飘来,书卷精灵藏在林间准备出题啦!',
+  eng: '海风吹过彩虹港,一起用英语开启航海奇遇吧!',
+  poem: '明月照亮诗仙阁,听,古诗里的画卷正在缓缓展开。',
+  ext: '欢迎登上星光试炼塔!这里是数学拔尖与跨科探究的荣耀之巅!',
+};
 
 const alive = (b) => ctx.battle === b && ctx.screen === 'battle';
 
@@ -24,6 +31,8 @@ function start(stageId, reviewEntry) {
   const b = C.createBattle({ save: s, stageId, reviewEntry, now: t, rng });
   ctx.battle = b;
   frame();
+  const lore = !reviewEntry && REGION_INTRO[b.region.id];
+  if (lore) setCallout(lore, b.isBoss ? 'phase' : 'good');
   const open = b.isBoss
     ? say(s, 'tutor', 'boss_intro', { kp: kpName(b.weakAll[0] || b.stage.kps[0]) }, t)
     : reviewEntry
@@ -191,7 +200,11 @@ function renderStatus() {
     ${b.classSkillOn === 'chase' ? `<span class="pill guard-pill" title="下一题答对连击直接 +2">${icon('bolt', { size: 15 })}追光斩已蓄势</span>` : ''}
     ${b.combo > 0 ? `<span class="pill combo" title="连击越高伤害越高"><span class="combo-ico">${icon('bolt', { size: 15 })}</span><b>${b.combo}</b> 连击 <i class="combo-mini"><i style="width:${comboPct}%"></i></i></span>` : ''}`;
   const wrap = document.getElementById('hero');
-  if (wrap) wrap.dataset.class = s.profile.classId;
+  if (wrap) {
+    wrap.dataset.class = s.profile.classId;
+    const tier = b.combo >= 8 ? '3' : b.combo >= 5 ? '2' : b.combo >= 3 ? '1' : '0';
+    wrap.dataset.comboTier = tier;
+  }
 }
 
 function setCallout(text, kind = '') {
@@ -388,6 +401,8 @@ function renderQuestion() {
   const el = document.getElementById('qbox');
   if (!el) return;
   const tags = [
+    q.kp && q.kp.endsWith('.math.think') ? '<span class="tag accent">数学拔尖</span>' : '',
+    q.kp && q.kp.endsWith('.chn.extread') ? '<span class="tag ok">课外阅读</span>' : '',
     q.difficulty >= 5 ? '<span class="tag hot">挑战</span>' : '',
     q.type === 'multi' ? '<span class="tag accent">多选</span>' : '',
     q.wrongKey ? '<span class="tag violet">老对手</span>' : '',
@@ -416,7 +431,7 @@ function renderQuestion() {
        <div class="input-actions"><button class="btn primary key-ok" data-act="ok">${icon('check', { size: 18 })}确定</button><span class="key-hint">键盘输入数字,回车确定</span></div>`;
   el.innerHTML = `<div class="q-meta"><div class="q-meta-l"><span class="kp">${esc(kpName(q.kp))}</span><span class="diff" aria-label="难度 ${q.difficulty} 星">${diff}</span>${tags}</div>
       <button class="icon-btn sm" data-act="read" aria-label="读题" title="读题">${icon('speaker', { size: 18 })}</button></div>
-    ${q.passage ? `<div class="passage">${esc(q.passage)}</div>` : ''}
+    ${q.passage ? `<div class="passage storybook"><div class="passage-head"><span>${icon('book', { size: 14 })}阅读短文</span><button class="btn ghost sm" type="button" data-act="read">${icon('speaker', { size: 14 })}听示范朗读</button></div><div class="passage-body">${esc(q.passage)}</div></div>` : ''}
     <div class="q-main">${figureHtml(q)}<div class="stem">${esc(q.stem)}</div></div>
     ${body}`;
   bind(el, {

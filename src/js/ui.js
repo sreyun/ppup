@@ -143,14 +143,49 @@ export function confirmBox({ title, body, ok = '确定', cancel = '再想想', d
 }
 
 const talkTokens = {};
+const typeTimers = {};
 
-// 角色说一句:显示在气泡里、换上对应表情,并用该角色的声线朗读
+function shouldTypewrite() {
+  if (typeof window === 'undefined') return false;
+  if (typeof navigator !== 'undefined' && navigator.webdriver) return false;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  return true;
+}
+
+// 角色说一句:自然逐字打字机显字(点击气泡立刻完整显示)+ 换上对应表情 + 对应声线朗读
 export function talk(line, { target = '#talk', speakIt = true, noSave = false, band: bandOverride } = {}) {
   if (!line) return Promise.resolve();
   const box = document.querySelector(target);
   if (box) {
+    if (typeTimers[target]) {
+      clearInterval(typeTimers[target]);
+      typeTimers[target] = null;
+    }
     const ch = CHARACTERS[line.role];
-    box.innerHTML = `<div class="bubble ${line.role}" aria-live="polite"><div class="who">${esc(ch ? ch.name : '')}</div><div class="text">${esc(line.text)}</div></div>`;
+    const full = String(line.text || '');
+    const animate = speakIt && shouldTypewrite() && full.length > 6;
+    box.innerHTML = `<div class="bubble ${line.role} ${animate ? 'typing-in' : ''}" aria-live="polite"><div class="who">${esc(ch ? ch.name : '')}</div><div class="text">${animate ? '' : esc(full)}</div></div>`;
+    if (animate) {
+      const txtEl = box.querySelector('.text');
+      const bub = box.querySelector('.bubble');
+      const chars = [...full];
+      let idx = 0;
+      const finishType = () => {
+        if (typeTimers[target]) {
+          clearInterval(typeTimers[target]);
+          typeTimers[target] = null;
+        }
+        if (txtEl && txtEl.isConnected) txtEl.textContent = full;
+        if (bub && bub.isConnected) bub.classList.remove('typing-in');
+      };
+      if (bub) bub.addEventListener('click', finishType, { once: true });
+      typeTimers[target] = setInterval(() => {
+        if (!txtEl || !txtEl.isConnected) return finishType();
+        idx += 2;
+        txtEl.textContent = chars.slice(0, idx).join('');
+        if (idx >= chars.length) finishType();
+      }, 42);
+    }
   }
   document.querySelectorAll(`[data-face="${line.role}"]`).forEach((f) => {
     f.innerHTML = portrait(line.role, line.emotion);
