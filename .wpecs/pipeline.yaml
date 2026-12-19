@@ -1,12 +1,11 @@
 version: wpecs.io/v1
-name: ppup 开发验证
+name: ppup 生产发布
 spec:
   stack: custom
   triggers:
-    push: true
-    branches:
-      - dev/*
-    tag: false
+    push: false
+    branches: []
+    tag: true
   stages:
     - name: 检查
       jobs:
@@ -55,9 +54,10 @@ spec:
           dockerfile: Dockerfile
           context: .
           tags:
-            - ${COMMIT_SHORT}
+            - ${TAG_NAME}
+            - latest
           build_args:
-            VERSION: ${COMMIT_SHORT}
+            VERSION: ${TAG_NAME}
     - name: 部署
       jobs:
         - name: deploy-15-ysx
