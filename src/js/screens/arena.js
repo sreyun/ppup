@@ -171,7 +171,7 @@ function renderRankView() {
       <div class="panel-head"><h3>多人在线互动 KO 擂台</h3><span class="tag accent">5 题极速对决</span></div>
       <p class="muted small">答得又快又准就能打出暴击连招,率先把对手血量打到 0 即可 <b>KO 获胜</b>!支持真人同年级匹配、发 4 位房间号约战兄妹或同学,全程仅开放友善互动表情。</p>
       <div class="arena-hero-preview">
-        <div class="face-xl">${portrait(s.profile.classId, 'proud')}</div>
+        <div class="face-xl">${portrait(s.profile.classId, 'proud', { gender: E.heroGender(s) })}</div>
         <div>
           <b>${esc(s.profile.nickname)}</b>
           <div class="small muted">${courseOf(s).fullLabel} · ${E.CLASSES[s.profile.classId].name} · Lv.${s.hero.level}</div>
@@ -238,7 +238,7 @@ function renderDuelStage() {
         </div>`
       : r.status === 'finished'
         ? `<div class="ko-overlay-card">
-            <div class="face-xl">${portrait(me.classId, isWin ? 'proud' : 'encourage')}</div>
+            <div class="face-xl">${portrait(me.classId, isWin ? 'proud' : 'encourage', { gender: E.heroGender(s) })}</div>
             <h1>${isWin ? 'KO 获胜!' : isDraw ? '旗鼓相当 · 平局!' : '惜败 · 下局赢回来!'}</h1>
             <p class="muted">${esc(me.nickname)} (HP ${me.hp}) VS ${esc(foe ? foe.nickname : '对手')} (HP ${foe ? foe.hp : 0})</p>
             <div class="btns center">
@@ -262,7 +262,7 @@ function renderDuelStage() {
 
       <div class="ko-stage">
         <div class="ko-fighter left">
-          <div class="face-xl">${portrait(me.classId, me.hp > 0 ? 'proud' : 'worry')}</div>
+          <div class="face-xl">${portrait(me.classId, me.hp > 0 ? 'proud' : 'worry', { gender: E.heroGender(s) })}</div>
           <b>${esc(me.nickname)}</b>
           <div class="ko-hp"><i style="width:${me.hp}%"></i><span>HP ${me.hp}/100</span></div>
           <span class="tag accent">连击 ${me.combo} · 得分 ${me.score}</span>

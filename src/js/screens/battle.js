@@ -1,10 +1,11 @@
 // 战斗界面:把 combat.js 的规则事件演成画面与声音。
 // 回合流程:开场 → 出题 → 作答(答对出招 / 第一次错追问 / 第二次错受击并记入名册)→ 结算。
-import { ctx, go, register, now, store, band } from '../ctx.js';
+import { ctx, go, register, onNavigate, now, store, band } from '../ctx.js';
 import { mount, bind, esc, toast, closeModal, talk, compose, scriptLine, sleep, confirmBox, skinColor } from '../ui.js';
 import { icon } from '../icons.js';
 import { portrait, hero3D, monster3D, sceneBackdrop, clockFace, shapeFigure, fractionFigure, itemsFigure, angleFigure, barsFigure } from '../art.js';
 import { createVfxStage } from '../vfx.js';
+import { mountBattle3D } from '../three3d.js';
 import { kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import * as C from '../combat.js';
@@ -25,13 +26,22 @@ const REGION_INTRO = {
 
 const alive = (b) => ctx.battle === b && ctx.screen === 'battle';
 let battleVfx = null;
+let battle3D = null;
 
 function destroyBattleVfx() {
   if (battleVfx) {
     battleVfx.destroy();
     battleVfx = null;
   }
+  if (battle3D) {
+    battle3D.destroy();
+    battle3D = null;
+  }
 }
+
+onNavigate((next) => {
+  if (next !== 'battle') destroyBattleVfx();
+});
 
 function start(stageId, reviewEntry) {
   const s = ctx.save;
@@ -69,6 +79,7 @@ function frame() {
       <section class="arena full-arena ${b.isBoss ? 'boss-arena' : ''}" id="arena" data-region="${b.region.id}" aria-label="战斗场景">
         <div class="scene-layer">${sceneBackdrop(b.region.id)}</div>
         <div class="arena-vignette" aria-hidden="true"></div>
+        <canvas class="three-battle-canvas" id="battle3DCanvas" aria-hidden="true"></canvas>
         <header class="hud hud-float">
           <button class="icon-btn glass-btn" data-act="quit" aria-label="撤退" title="撤退回营地">${icon('back')}</button>
           <div class="hud-title">
@@ -138,9 +149,24 @@ function frame() {
   renderStatus();
   renderTurn();
   destroyBattleVfx();
-  const canvas = document.getElementById('vfxCanvas');
   const wp = E.equippedWeapon(s);
-  battleVfx = createVfxStage(canvas, { themeColor: (wp && wp.fxColor) || b.region.color || '#ffd43b', ambientCount: 28 });
+  const activeSkin = E.ITEMS.find((i) => i.id === s.equipped.skin && i.kind === 'skin') || null;
+  const b3Canvas = document.getElementById('battle3DCanvas');
+  const arenaEl = document.getElementById('arena');
+  if (b3Canvas) {
+    const curM = C.activeMonster(b);
+    battle3D = mountBattle3D(b3Canvas, {
+      classId: s.profile.classId,
+      gender: E.heroGender(s),
+      skin: activeSkin,
+      weapon: wp,
+      regionId: b.region.id,
+      boss: !!(curM ? curM.boss : b.isBoss),
+    });
+    if (arenaEl) arenaEl.classList.toggle('webgl-active', !!battle3D.active);
+  }
+  const canvas = document.getElementById('vfxCanvas');
+  battleVfx = createVfxStage(canvas, { themeColor: (wp && wp.fxColor) || b.region.color || '#ffd43b', ambientCount: 24 });
 }
 
 function renderSfxButton() {
@@ -717,6 +743,8 @@ async function onCorrect(given, t) {
     if (!alive(b)) return;
     const nextIdx = C.advanceMonster(b);
     if (nextIdx >= 0) {
+      const nm = C.activeMonster(b);
+      if (battle3D && battle3D.active && nm) battle3D.setMonster({ regionId: b.region.id, boss: !!nm.boss });
       renderFoe({ enter: true });
       renderTurn();
       setCallout(`${m.name} 被击败了!`, 'good');
@@ -733,6 +761,10 @@ async function playAttack(hit) {
   const fx = document.getElementById('fx');
   const weak = !!hit?.weakHit;
   sfx('slash');
+  if (battle3D && battle3D.active) {
+    const wp3 = E.equippedWeapon(ctx.save);
+    battle3D.attack({ color: (wp3 && wp3.fxColor) || (b && b.region && b.region.color), crit: weak || !!(hit && hit.affinity) });
+  }
   if (hero) {
     hero.classList.remove('attack', 'cast', 'hurt', 'block');
     void hero.offsetWidth;
@@ -929,6 +961,8 @@ async function onWrong(given, t) {
       if (!m.boss && m.fled) {
         const nextIdx = C.advanceMonster(b);
         if (nextIdx >= 0) {
+          const nm = C.activeMonster(b);
+          if (battle3D && battle3D.active && nm) battle3D.setMonster({ regionId: b.region.id, boss: !!nm.boss });
           renderFoe({ enter: true });
           renderTurn();
         }
@@ -948,6 +982,7 @@ async function playEnemyAttack(block) {
   const foeArt = document.querySelector('.foe-art');
   const hero = document.getElementById('hero');
   if (block === 'hurt') sfx('enemy');
+  if (battle3D && battle3D.active) battle3D.enemyAttack({ blocked: block !== 'hurt' });
   if (foeArt) {
     foeArt.classList.remove('lash');
     void foeArt.offsetWidth;
@@ -1074,6 +1109,7 @@ function useClassSkill() {
     b.hearts = Math.min(b.maxHearts, b.hearts + 1);
     if (sid === 'harmony') b.insp = Math.min(100, b.insp + 15);
     sfx('heal');
+    if (battle3D && battle3D.active) battle3D.heal();
     const arena = document.getElementById('arena');
     const hero = document.getElementById('hero');
     if (battleVfx && arena && hero) {

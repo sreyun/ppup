@@ -1,10 +1,11 @@
 // 星光商城:3D 仿真试穿展台(武器上手实时光效 + 皮肤全套换装 + 3D 实景星光小屋摆放预览)
 // 32 件收藏(10 武器 · 10 皮肤 · 12 家园装饰) + 家长心愿单,全部靠学习赚取金币,无内购。
-import { ctx, register, now, store } from '../ctx.js';
+import { ctx, register, onNavigate, now, store } from '../ctx.js';
 import { mount, esc, toast, confirmBox, appBar, appBarHandlers, bar, skinColor } from '../ui.js';
 import { icon } from '../icons.js';
 import { portrait, hero3D, weaponSvg, homePropSvg, sceneBackdrop } from '../art.js';
 import { createVfxStage } from '../vfx.js';
+import { mountShopHero3D, mountHome3D } from '../three3d.js';
 import { sfx } from '../sfx.js';
 import * as E from '../engine.js';
 
@@ -36,13 +37,27 @@ const HOME_SLOTS = {
 
 let shopState = { rarity: '全部', previewSkin: null, previewWeapon: null, previewHome: null, angle: 0, fxTick: 0 };
 let shopVfx = null;
+let shopHeroCtrl = null;
+let homeRoomCtrl = null;
 
 function destroyShopVfx() {
   if (shopVfx) {
     shopVfx.destroy();
     shopVfx = null;
   }
+  if (shopHeroCtrl) {
+    shopHeroCtrl.destroy();
+    shopHeroCtrl = null;
+  }
+  if (homeRoomCtrl) {
+    homeRoomCtrl.destroy();
+    homeRoomCtrl = null;
+  }
 }
+
+onNavigate((next) => {
+  if (next !== 'shop') destroyShopVfx();
+});
 
 function ownedMap(s) {
   const map = new Map();
@@ -137,9 +152,10 @@ function hero3DStage(s, owned) {
   const deg = shopState.angle === 1 ? -14 : shopState.angle === 2 ? 14 : 0;
 
   return `<section class="stage-3d-wrap" style="--stage-c:${activeColor};--stage-fx:${fxColor}">
-    <div class="stage-3d-viewport">
+    <div class="stage-3d-viewport" id="shopHeroViewport">
       <div class="stage-3d-beam" aria-hidden="true"></div>
-      <div class="stage-3d-scene" style="--rot-y:${deg}deg">
+      <canvas class="three-canvas" id="shopHero3D" aria-label="3D 英雄实景换装展台"></canvas>
+      <div class="stage-3d-scene stage-3d-fallback" style="--rot-y:${deg}deg">
         <div class="stage-3d-pedestal" aria-hidden="true">
           <div class="pedestal-ring"></div>
           <div class="pedestal-glow"></div>
@@ -149,8 +165,10 @@ function hero3DStage(s, owned) {
         </div>
       </div>
       <canvas class="vfx-canvas" id="shopVfxCanvas" aria-hidden="true"></canvas>
+      <span class="three-hint">按住拖拽 360° 旋转</span>
       <div class="stage-3d-controls">
-        <button class="btn glass sm" data-act="rot3d">${icon('refresh', { size: 14 })}切换 3D 视角</button>
+        <button class="btn glass sm" data-act="rot3d">${icon('refresh', { size: 14 })}旋转 90°</button>
+        <button class="btn glass sm" data-act="demoSlash">${icon('bolt', { size: 14 })}演武挥击</button>
         ${previewSkinItem || previewWpItem ? '<button class="btn glass sm" data-act="clearpreview">恢复当前装备</button>' : ''}
       </div>
       <div class="stage-3d-portrait-badge">
@@ -203,10 +221,14 @@ function home3DRoom(s, owned) {
     })
     .join('');
   const prevItem = previewId ? allHomes.find((h) => h.id === previewId) : null;
-  return `<section class="home-3d-room">
-    <img class="home-3d-bg" src="src/assets/scene-home.jpg" alt="我的星光小屋" decoding="async">
-    <div class="home-3d-light" aria-hidden="true"></div>
-    <div class="home-3d-props">${propsHtml}</div>
+  return `<section class="home-3d-room" id="homeRoomViewport">
+    <canvas class="three-canvas" id="homeRoom3D" aria-label="我的 3D 星光小屋"></canvas>
+    <div class="home-3d-fallback">
+      <img class="home-3d-bg" src="src/assets/scene-home.jpg" alt="我的星光小屋">
+      <div class="home-3d-light" aria-hidden="true"></div>
+      <div class="home-3d-props">${propsHtml}</div>
+    </div>
+    <span class="three-hint">按住拖拽 360° 环视 3D 小屋</span>
     <div class="home-3d-hud">
       <div>
         <h3>我的 3D 星光小屋</h3>
@@ -273,8 +295,22 @@ function render() {
         render();
       },
       rot3d: () => {
+        if (shopHeroCtrl && shopHeroCtrl.active) {
+          shopHeroCtrl.rotateStep();
+          return;
+        }
         shopState.angle = (shopState.angle + 1) % 3;
         render();
+      },
+      demoSlash: () => {
+        sfx('slash');
+        if (shopHeroCtrl && shopHeroCtrl.active) shopHeroCtrl.slash();
+        const vCanvas = document.getElementById('shopVfxCanvas');
+        if (shopVfx && vCanvas) {
+          const r = vCanvas.getBoundingClientRect();
+          const pvWp = shopState.previewWeapon ? E.ITEMS.find((i) => i.id === shopState.previewWeapon) : E.equippedWeapon(s);
+          shopVfx.slash(r.width * 0.54, r.height * 0.45, { col: (pvWp && pvWp.fxColor) || '#ffd43b', crit: true });
+        }
       },
       setGender: (el) => {
         if (E.setHeroGender(s, el.dataset.g)) {
@@ -361,12 +397,35 @@ function render() {
     },
   );
   destroyShopVfx();
+  const pvWp = shopState.previewWeapon ? E.ITEMS.find((i) => i.id === shopState.previewWeapon) : E.equippedWeapon(s);
+  const pvSkin = shopState.previewSkin
+    ? E.ITEMS.find((i) => i.id === shopState.previewSkin && i.kind === 'skin')
+    : E.ITEMS.find((i) => i.id === s.equipped.skin && i.kind === 'skin') || null;
+  const hero3dCanvas = document.getElementById('shopHero3D');
+  if (hero3dCanvas) {
+    shopHeroCtrl = mountShopHero3D(hero3dCanvas, {
+      classId: s.profile.classId,
+      gender: E.heroGender(s),
+      skin: pvSkin,
+      weapon: pvWp,
+      playSlash: shopState.fxTick > 0,
+    });
+    const vp = document.getElementById('shopHeroViewport');
+    if (vp) vp.classList.toggle('webgl-active', !!shopHeroCtrl.active);
+  }
+  const home3dCanvas = document.getElementById('homeRoom3D');
+  if (home3dCanvas) {
+    homeRoomCtrl = mountHome3D(home3dCanvas, {
+      ownedIds: [...owned.keys()],
+      previewId: shopState.previewHome,
+    });
+    const hvp = document.getElementById('homeRoomViewport');
+    if (hvp) hvp.classList.toggle('webgl-active', !!homeRoomCtrl.active);
+  }
   const vCanvas = document.getElementById('shopVfxCanvas');
   if (vCanvas) {
-    const pvWp = shopState.previewWeapon ? E.ITEMS.find((i) => i.id === shopState.previewWeapon) : E.equippedWeapon(s);
-    const pvSkin = shopState.previewSkin ? E.ITEMS.find((i) => i.id === shopState.previewSkin) : null;
     const fxCol = (pvWp && pvWp.fxColor) || (pvSkin && pvSkin.color) || '#ffd43b';
-    shopVfx = createVfxStage(vCanvas, { themeColor: fxCol, ambientCount: 20 });
+    shopVfx = createVfxStage(vCanvas, { themeColor: fxCol, ambientCount: 16 });
     if (shopState.fxTick > 0) {
       const r = vCanvas.getBoundingClientRect();
       setTimeout(() => shopVfx && shopVfx.slash(r.width * 0.54, r.height * 0.45, { col: fxCol, crit: true }), 80);

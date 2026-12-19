@@ -144,6 +144,7 @@ export function childSummary(s, id) {
     grade: Number(p.grade) || 1,
     term: p.term || '上',
     classId: p.classId || 'sword',
+    gender: p.gender || '',
     level: Number(h.level) || 1,
     gold: Number(w.gold) || 0,
     stars,

@@ -126,7 +126,7 @@ const PORTRAIT_ASSETS = {
   'medic:boy': 'src/assets/char-medic-boy.jpg',
   mage: 'src/assets/char-mage.jpg',
   'mage:girl': 'src/assets/char-mage.jpg',
-  'mage:boy': 'src/assets/char-mage.jpg',
+  'mage:boy': 'src/assets/char-sword-boy.jpg',
   bard: 'src/assets/char-bard.jpg',
   'bard:girl': 'src/assets/char-bard.jpg',
   'bard:boy': 'src/assets/char-bard-boy.jpg',
@@ -659,11 +659,20 @@ export function homePropSvg(id) {
 }
 
 const HERO_3D_ASSETS = {
-  sword: 'src/assets/hero-sword.jpg',
+  sword: 'src/assets/char-sword.jpg',
+  'sword:girl': 'src/assets/char-sword.jpg',
+  'sword:boy': 'src/assets/hero-sword.jpg',
   shield: 'src/assets/hero-shield.jpg',
+  'shield:girl': 'src/assets/char-shield-girl.jpg',
+  'shield:boy': 'src/assets/hero-shield.jpg',
   medic: 'src/assets/hero-medic.jpg',
+  'medic:girl': 'src/assets/hero-medic.jpg',
+  'medic:boy': 'src/assets/char-medic-boy.jpg',
   mage: 'src/assets/char-mage.jpg',
+  'mage:girl': 'src/assets/char-mage.jpg',
+  'mage:boy': 'src/assets/char-sword-boy.jpg',
   bard: 'src/assets/char-bard.jpg',
+  'bard:girl': 'src/assets/char-bard.jpg',
   'bard:boy': 'src/assets/char-bard-boy.jpg',
 };
 
@@ -689,7 +698,7 @@ export function hero3D(classId, { gender, skinColor, accentColor, weapon } = {})
     : '';
   return `<div class="model-3d hero-3d ${tint ? 'has-skin' : ''}" style="${style}" role="img" aria-label="${label}">
     <div class="model-3d-aura" aria-hidden="true"></div>
-    <img class="model-3d-img" src="${src}" alt="${label}" decoding="async">
+    <img class="model-3d-img" src="${src}" alt="${label}">
     ${tint ? '<div class="model-3d-tint" aria-hidden="true"></div>' : ''}
     ${wpOverlay}
   </div>`;
@@ -701,7 +710,7 @@ export function monster3D(name, { regionId = 'math', boss = false, hpRatio = 1, 
   const op = (0.65 + 0.35 * Math.max(0, Math.min(1, hpRatio))).toFixed(2);
   return `<div class="model-3d mob-3d ${pick.cls} ${boss ? 'is-boss' : ''} ${phase >= 3 ? 'is-rage' : ''}" style="--mob-op:${op}" role="img" aria-label="${xmlEsc(name)}">
     <div class="model-3d-aura mob-aura" aria-hidden="true"></div>
-    <img class="model-3d-img" src="${pick.src}" alt="${xmlEsc(name)}" decoding="async">
+    <img class="model-3d-img" src="${pick.src}" alt="${xmlEsc(name)}">
     ${boss ? '<div class="boss-3d-ring" aria-hidden="true"></div>' : ''}
   </div>`;
 }

@@ -71,7 +71,7 @@ function render() {
             : '<span class="tag">本机档案</span>';
       return `<article class="profile-card ${isCur ? 'current' : ''}">
         <button class="profile-enter" data-act="enter" data-id="${esc(c.id)}" data-cloudonly="${c.cloud && !c.local ? '1' : ''}">
-          <div class="profile-avatar">${portrait(c.classId, 'happy')}</div>
+          <div class="profile-avatar">${portrait(c.classId, 'happy', { gender: c.gender })}</div>
           <div class="profile-info">
             <div class="profile-top">
               <b>${esc(c.nickname)}</b>
