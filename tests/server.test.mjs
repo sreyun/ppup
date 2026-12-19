@@ -158,6 +158,42 @@ test('静态文件:首页、脚本、版本号;越界路径回到首页', async 
   assert.equal((await fetch(`${base}/api/nope`)).status, 404);
 });
 
+test('静态文件:带 ETag,重复请求命中 304,支持 gzip 且内容一致', async () => {
+  // 注意:Node 自带 fetch 默认会带 accept-encoding 并自动解压,所以要显式指定编码
+  const first = await fetch(`${base}/src/js/main.js`, { headers: { 'accept-encoding': 'identity' } });
+  const etag = first.headers.get('etag');
+  assert.ok(etag, '应返回 ETag');
+  assert.match(first.headers.get('cache-control') || '', /no-cache/);
+  assert.equal(first.headers.get('content-encoding'), null);
+  const again = await fetch(`${base}/src/js/main.js`, { headers: { 'if-none-match': etag, 'accept-encoding': 'identity' } });
+  assert.equal(again.status, 304);
+  assert.equal(await again.text(), '');
+  const gz = await fetch(`${base}/src/js/main.js`, { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(gz.status, 200);
+  assert.equal(gz.headers.get('content-encoding'), 'gzip');
+  assert.match(gz.headers.get('vary') || '', /accept-encoding/);
+  const plain = await first.text();
+  const zipped = await gz.text();
+  assert.equal(zipped, plain, '解压后的内容应与未压缩一致');
+  // 304 不应带响应体,HEAD 也不带
+  const head = await fetch(`${base}/src/js/main.js`, { method: 'HEAD', headers: { 'accept-encoding': 'identity' } });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+});
+
+test('存档下载:大响应按需 gzip,小响应不压缩', async () => {
+  await api('POST', '/api/account/register', { username: 'gz06', password: 'abc12345', consent: true });
+  const { data } = await api('POST', '/api/account/login', { username: 'gz06', password: 'abc12345' });
+  const big = { ...SAVE(1), history: Array.from({ length: 400 }, (_, i) => ({ day: `2026-01-${i}`, right: 20, total: 25 })) };
+  await api('PUT', '/api/save', { save: big, baseRev: 0 }, data.token);
+  const res = await fetch(`${base}/api/save`, { headers: { authorization: `Bearer ${data.token}`, 'accept-encoding': 'gzip' } });
+  assert.equal(res.headers.get('content-encoding'), 'gzip');
+  const body = await res.json();
+  assert.equal(body.save.history.length, 400);
+  const small = await fetch(`${base}/api/config`, { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(small.headers.get('content-encoding'), null);
+});
+
 test('工具函数:令牌签名与过期、账号与密码规则、问题过滤、回答清理', () => {
   const tok = signToken('s'.repeat(32), { fid: 'abc', pv: 0 }, 1000);
   assert.equal(verifyToken('s'.repeat(32), tok, 2000).fid, 'abc');

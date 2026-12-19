@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { COURSES, COURSE_KEYS, courseOf } from '../content/index.js';
 import * as E from '../engine.js';
 import { CHARACTERS } from '../companion.js';
-import { hashPin, wipeSave, validateCloudSave, persist } from '../state.js';
+import { hashPin, wipeSave, validateCloudSave, persist, flushSave } from '../state.js';
 import { listVoices, speak, stopSpeaking, setVoiceEnabled, voiceFor } from '../voice.js';
 import { setSfxEnabled } from '../sfx.js';
 import {
@@ -534,6 +534,7 @@ function render() {
                 ctx.save = incoming;
                 E.ensureDaily(incoming, now());
                 persist(incoming);
+                flushSave(); // 整份替换,立刻落盘,不等防抖
                 setVoiceEnabled(incoming.settings.voice);
                 setSfxEnabled(incoming.settings.sfx);
                 ctx.hubRegion = null;

@@ -59,9 +59,9 @@ test('调难:连对 3 题升一星,连错 2 题降一星,范围 1-5', () => {
 
 test('选题配比:有旧知识点和到期错题时,约 60/25/15', () => {
   const s = fresh();
-  s.mastery['g2.chn.words'] = { score: 50, last: T0 };
-  s.mastery['g2.poem'] = { score: 60, last: T0 };
-  const fake = { id: 'g2w01', kp: 'g2.chn.words', difficulty: 1, stem: 'x' };
+  s.mastery['g2.math.time'] = { score: 50, last: T0 };
+  s.mastery['g2.math.length'] = { score: 60, last: T0 };
+  const fake = { id: 'g2w01', kp: 'g2.math.time', difficulty: 1, stem: 'x' };
   E.addWrong(s, fake, '', T0 - 2 * DAY);
   E.addWrong(s, { ...fake, id: 'g2w02' }, '', T0 - 2 * DAY);
   const { stage } = findStage('g2-math-1');
@@ -263,4 +263,34 @@ test('区域进度:星数、通关数、平均掌握度', () => {
   assert.equal(p.stars, 4);
   assert.equal(p.cleared, 2);
   assert.equal(p.maxStars, region.stages.length * 3);
+});
+
+test('学科隔离:英语关的复习题和错题回访只出英语知识点', () => {
+  const s = fresh();
+  // 语文、数学、古诗都有“练习中”的知识点和到期错题
+  for (const kp of ['g2.chn.words', 'g2.chn.pinyin', 'g2.math.time', 'g2.math.length', 'g2.poem']) {
+    s.mastery[kp] = { score: 55, last: T0 };
+    E.addWrong(s, { id: `w-${kp}`, kp, difficulty: 2, stem: 'x' }, '', T0 - 2 * DAY);
+  }
+  s.mastery['g2.eng.sentence'] = { score: 55, last: T0 };
+  E.addWrong(s, { id: 'w-eng', kp: 'g2.eng.sentence', difficulty: 2, stem: 'x' }, '', T0 - 2 * DAY);
+  const { stage } = findStage('g2-eng-1');
+  const plan = E.buildPlan(s, stage, makeRng(3), T0, 20);
+  assert.ok(plan.length === 20);
+  for (const slot of plan) {
+    assert.ok(slot.kp.startsWith('g2.eng.'), `英语关出现了非英语知识点:${slot.kp}(${slot.source})`);
+  }
+  assert.ok(plan.some((p) => p.source === 'review'), '同学科有练习中的知识点时应安排复习');
+  assert.ok(plan.some((p) => p.source === 'wrong'), '同学科有到期错题时应安排回访');
+});
+
+test('学科隔离:语文关不会混进数学或英语题', () => {
+  const s = fresh();
+  for (const kp of ['g2.math.time', 'g2.eng.words', 'g2.poem']) {
+    s.mastery[kp] = { score: 55, last: T0 };
+    E.addWrong(s, { id: `w2-${kp}`, kp, difficulty: 2, stem: 'x' }, '', T0 - 2 * DAY);
+  }
+  const { stage } = findStage('g2-chn-1');
+  const plan = E.buildPlan(s, stage, makeRng(5), T0, 16);
+  for (const slot of plan) assert.ok(slot.kp.startsWith('g2.chn.'), `语文关出现了其他学科:${slot.kp}`);
 });

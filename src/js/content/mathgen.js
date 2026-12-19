@@ -3,6 +3,8 @@
 import { makeRng, randInt, pick, shuffle, fmtNum } from '../util.js';
 import { NAMES, THINGS, CN, koujue, pad, dec } from './mathkit.js';
 import { MORE_GENERATORS } from './mathgen_more.js';
+import { CONCEPT_GENERATORS } from './mathgen_concept.js';
+import { CONCEPT_GENERATORS_2 } from './mathgen_concept2.js';
 
 // ---------- 二年级:100 以内加减法 ----------
 function g2AddSub(rng, d) {
@@ -562,6 +564,8 @@ export const GENERATORS = {
   'g5.math.equation': g5Equation,
 };
 Object.assign(GENERATORS, MORE_GENERATORS);
+// 概念类知识点(图形、方向、统计、分数意义等)也补上出题器,题量和难度都跟得上
+Object.assign(GENERATORS, CONCEPT_GENERATORS, CONCEPT_GENERATORS_2);
 
 // 把生成结果整理成统一的题目对象。
 // 低年级一律选择题;五年级 2 星及以上的计算题用数字键盘填空。

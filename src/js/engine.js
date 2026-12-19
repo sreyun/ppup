@@ -1,7 +1,7 @@
 // 学习与战斗引擎:掌握度、选题、调难、伤害、奖励、错题回访、商城。
 // 全部是对存档对象的纯逻辑操作,不碰界面和浏览器接口,可在 Node 中单元测试。
 // 数值来自策划案,标注“建议值”的待上线后按数据校准。
-import { courseOf, isGenerated, findQuestion, questionsOf, gradeOfKp } from './content/index.js';
+import { courseOf, isGenerated, findQuestion, questionsOf, gradeOfKp, subjectOfKp, subjectsOfStage } from './content/index.js';
 import { generateQuestion } from './content/mathgen.js';
 import { randInt, shuffle, clamp, dayKey, DAY, HOUR, newSeed } from './util.js';
 
@@ -108,7 +108,10 @@ export function decayMastery(save, now) {
 }
 
 // ---------------- 选题与调难 ----------------
-// 基础难度按掌握度定,再按本关的连对、连错调整(连对 3 题升一星,连错 2 题降一星)。
+// 难度由三部分决定:
+//   1. 关卡阶梯:同一课程里越靠后的关卡起点越高(每过一关都更难,Boss 是全区最难),激发好胜心;
+//   2. 掌握度修正:生疏的知识点降一点,已掌握的升一点;
+//   3. 本关偏移:连对 3 题升一星,连错 2 题降一星。
 export function baseDifficulty(score) {
   if (score < 40) return 1;
   if (score < 60) return 2;
@@ -116,8 +119,41 @@ export function baseDifficulty(score) {
   return 4;
 }
 
-export function targetDifficulty(score, offset) {
-  return clamp(baseDifficulty(score) + offset, 1, 5);
+// 掌握度对难度的修正(单位:星)
+export function masteryAdjust(score) {
+  if (score < 40) return -0.6;
+  if (score < 60) return -0.2;
+  if (score < 80) return 0.2;
+  return 0.6;
+}
+
+// 关卡在课程里的序号(0 起)与总关卡数
+export function stageOrder(save, stage) {
+  const course = courseOf(save);
+  let order = 0;
+  let total = 0;
+  for (const r of course.REGIONS) {
+    for (const s of r.stages) {
+      if (s.id === stage.id) order = total;
+      total += 1;
+    }
+  }
+  return { order, total };
+}
+
+// 关卡阶梯难度:第一关 1 星,最后一关 4.5 星,每过一关都更难一点;Boss 关再额外加一档
+export const LADDER_MIN = 1;
+export const LADDER_MAX = 4.5;
+export const BOSS_LADDER_BONUS = 0.75;
+export function ladderDifficulty(save, stage) {
+  const { order, total } = stageOrder(save, stage);
+  const base = total <= 1 ? LADDER_MIN : LADDER_MIN + (order / (total - 1)) * (LADDER_MAX - LADDER_MIN);
+  return stage && stage.boss ? Math.min(5, base + BOSS_LADDER_BONUS) : base;
+}
+
+export function targetDifficulty(score, offset, ladder = null) {
+  if (ladder === null || ladder === undefined) return clamp(baseDifficulty(score) + offset, 1, 5);
+  return clamp(Math.round(ladder + masteryAdjust(score) + offset), 1, 5);
 }
 
 export function nextOffset(offset, run) {
@@ -141,10 +177,13 @@ export function dueWrongs(save, now, onlyCurrent) {
 }
 
 // 一关的题目计划:60% 本关新知识点,25% “练习中”的旧知识点,15% 到期的错题回访。
+// 复习题和错题回访只从本关所属学科里取:英语关不会混进语文或数学题。
 export function buildPlan(save, stage, rng, now, length) {
+  const subjects = subjectsOfStage(stage);
+  const inSubject = (kp) => !subjects.size || subjects.has(subjectOfKp(kp));
   const kps = courseOf(save).KNOWLEDGE_POINTS.map((k) => k.id);
-  const practicing = kps.filter((k) => !stage.kps.includes(k) && save.mastery[k] && masteryState(save.mastery[k].score) === 'practicing');
-  const wrongs = dueWrongs(save, now, true);
+  const practicing = kps.filter((k) => !stage.kps.includes(k) && inSubject(k) && save.mastery[k] && masteryState(save.mastery[k].score) === 'practicing');
+  const wrongs = dueWrongs(save, now, true).filter((w) => inSubject(w.kp));
   const nReview = practicing.length ? Math.round(length * 0.25) : 0;
   const nWrong = Math.min(wrongs.length, Math.round(length * 0.15));
   const nNew = length - nReview - nWrong;
@@ -182,8 +221,19 @@ export function prepareQuestion(q, rng) {
 }
 
 // 从题库里取一道题:同知识点、难度最接近,避开本关已出和 24 小时内答过的题。
+// 知识点既有出题器又有手写题时两者交替:出题器管计算与变式,手写题管概念与易错点。
 export function pickQuestion(save, kp, difficulty, usedIds, rng, now, avoidId) {
   const grade = gradeOfKp(kp) || save.profile.grade;
+  const hand = isGenerated(kp) ? questionsOf(kp) : null;
+  if (hand && hand.length && rng() < 0.5) {
+    const fresh = hand.filter((x) => !usedIds.has(x.id) && !usedIds.has(x.stem) && !(save.answered[x.id] && now - save.answered[x.id] < 24 * HOUR));
+    if (fresh.length) {
+      const sorted = fresh
+        .map((x) => ({ x, gap: Math.abs(x.difficulty - difficulty), r: rng() }))
+        .sort((a, b) => a.gap - b.gap || a.r - b.r);
+      return prepareQuestion(sorted[0].x, rng);
+    }
+  }
   if (isGenerated(kp)) {
     for (let i = 0; i < 20; i++) {
       const seed = newSeedFrom(rng);
@@ -206,6 +256,25 @@ export function pickQuestion(save, kp, difficulty, usedIds, rng, now, avoidId) {
 
 function newSeedFrom(rng) {
   return Math.floor(rng() * 2147483646) + 1;
+}
+
+// 一个知识点在本关还有没有没用过的题(生成题随时能出新题,永远算有)
+export function hasFreshQuestion(kp, usedIds) {
+  if (isGenerated(kp)) return true;
+  return questionsOf(kp).some((q) => !usedIds.has(q.id) && !usedIds.has(q.stem));
+}
+// 本关的题用完了,换一个同学科、还有新题的知识点来出题,而不是把同一道题再出一遍。
+// 先看本关知识点,再看向同一学科的旧知识点;都找不到才返回 null(由调用方退回重复出题)。
+export function freshKpFor(save, stage, usedIds, rng) {
+  const subjects = subjectsOfStage(stage);
+  const inSubject = (kp) => !subjects.size || subjects.has(subjectOfKp(kp));
+  const own = (stage.kps || []).filter((k) => hasFreshQuestion(k, usedIds));
+  if (own.length) return own[randInt(rng, 0, own.length - 1)];
+  const others = courseOf(save)
+    .KNOWLEDGE_POINTS.map((k) => k.id)
+    .filter((k) => !(stage.kps || []).includes(k) && inSubject(k) && hasFreshQuestion(k, usedIds));
+  if (!others.length) return null;
+  return others[randInt(rng, 0, others.length - 1)];
 }
 
 // 重现错题本里记录的那道题(生成题按种子重现;手写题按编号)
@@ -251,6 +320,15 @@ export function misconceptionFor(q, given) {
 }
 
 // ---------------- 战斗 ----------------
+// 每关的目标题量:以前是「3 只 20 血的怪」,实测一关只有 5-6 题,Boss 关甚至只有 4 题,练习量不够。
+// 现在改成「先定题量,再反推怪物血量」:孩子等级、武器变强后怪物也跟着变强,每关题量稳定。
+export const STAGE_LENGTH = {
+  low: { normal: 10, boss: 16 }, // 1-2 年级
+  high: { normal: 12, boss: 20 }, // 3-5 年级
+};
+// Boss 战里弱点题伤害翻倍,平均下来每次答对的伤害比普通关高一些
+export const BOSS_WEAK_FACTOR = 1.4;
+// 旧版固定血量,保留给测试与老数据对照
 export const MONSTER_HP = { normal: 20, boss: 90 };
 export const BASE_HEARTS = 4;
 
@@ -261,6 +339,53 @@ export function weaponBonus(save) {
 
 export function heroAttack(save) {
   return 10 + Math.floor((save.hero.level - 1) / 2) + weaponBonus(save);
+}
+
+// 一关要做多少题
+export function stageTarget(save, isBoss) {
+  const band = (save.profile && save.profile.grade) <= 2 ? 'low' : 'high';
+  return STAGE_LENGTH[band][isBoss ? 'boss' : 'normal'];
+}
+
+// 关卡变长后,能掉心的机会也变多:生命值随题量增加,保证基础水平的孩子也打得完
+export function heartsFor(target) {
+  return BASE_HEARTS + Math.max(0, Math.round((target - 6) / 5));
+}
+
+// 一次答对的平均伤害:按 3 星难度、剑士的平均连击加成估算
+export function expectedDamage(save) {
+  const cls = save.profile && save.profile.classId;
+  return Math.max(1, Math.round(heroAttack(save) * 1.2 * (cls === 'sword' ? 1.15 : 1)));
+}
+
+// 孩子最近的一次答对率(样本太少时按中等水平估)
+export function recentFirstTryRate(save, now) {
+  const h = (save && save.history) || {};
+  const keys = Object.keys(h).sort().slice(-14);
+  let answered = 0;
+  let firstTry = 0;
+  for (const k of keys) {
+    answered += h[k].answered || 0;
+    firstTry += h[k].firstTry || 0;
+  }
+  if (answered < 12) return 0.7;
+  return clamp(firstTry / answered, 0.35, 0.95);
+}
+
+// 平均每道题能打出多少伤害:一次答对打满,提示后答对打折(按 75% 能订正成功估),两次都错不掉血。
+// 用它把「目标题量」换算成怪物血量,这样无论孩子水平高低,每关题量都稳定在目标值附近。
+export function expectedDamagePerQuestion(save, now) {
+  const cls = save.profile && save.profile.classId;
+  const p = recentFirstTryRate(save, now);
+  const assist = cls === 'medic' ? 0.8 : 0.5;
+  const per = p + (1 - p) * 0.75 * assist;
+  return Math.max(1, Math.round(expectedDamage(save) * per));
+}
+
+// 由目标题量反推怪物血量:count 只怪平分总血量
+export function monsterHp(save, { boss = false, count = 1, target, now = Date.now() } = {}) {
+  const hits = expectedDamagePerQuestion(save, now) * (target || stageTarget(save, boss)) * (boss ? BOSS_WEAK_FACTOR : 1);
+  return Math.max(1, Math.round(hits / Math.max(1, count)));
 }
 
 // 伤害 = 攻击 × 职业倍率 × 难度系数;提示后答对按职业给 50% 或 80%

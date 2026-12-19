@@ -115,6 +115,24 @@ export function kpInfo(kp) {
   return KP_INDEX[kp] || null;
 }
 
+// 知识点所属学科(math / chn / eng / poem);查不到时返回 null
+export function subjectOfKp(kp) {
+  const found = KP_INDEX[kp];
+  return found ? found.subject : null;
+}
+
+// 一关涉及的学科集合。出题时用它保证“英语关只出英语题”,不会串进语文或数学。
+export function subjectsOfStage(stage) {
+  const set = new Set();
+  for (const k of (stage && stage.kps) || []) {
+    const s = subjectOfKp(k);
+    if (s) set.add(s);
+  }
+  return set;
+}
+
+export const SUBJECT_LABEL = { math: '数学', chn: '语文', eng: '英语', poem: '古诗词' };
+
 export function kpName(kp) {
   const found = KP_INDEX[kp];
   return found ? found.name : kp;

@@ -27,7 +27,7 @@ export const G2_EXT = [
   g2Pho(4, 'Which word has the same vowel sound as “cake”?', 'name', ['cat', 'cup', 'bag'], 'cake 和 name 中的 a 都读字母音 /eɪ/;cat、bag 中读 /æ/,cup 中读 /ʌ/。', { lang: 'en', speak: 'cake, name' }),
   g2Pho(5, 'Which word starts with the same sound as “ship”?', 'sheep', ['sun', 'tiger', 'cat'], 'ship 和 sheep 都以 sh 开头,发 /ʃ/ 音。', { lang: 'en', speak: 'ship, sheep' }),
   g2EngW(4, 'Which word means “秋天”?', 'autumn', ['spring', 'summer', 'winter'], 'autumn 是秋天;spring 春天,summer 夏天,winter 冬天。', { lang: 'en', speak: 'autumn' }),
-  g2EngW(5, '“I have a red apple.” 这句话里,哪种水果是红色的?', 'apple', ['banana', 'orange', 'grape'], '句子里说的是 red apple,红色的苹果。', { lang: 'en', speak: 'I have a red apple.' }),
+  g2EngW(5, '“I have a red apple.” 的意思是什么?', '我有一个红苹果。', ['我有一串红葡萄。', '我买了一些苹果。', '我喜欢吃苹果。'], 'I have 表示“我有”,a red apple 是一个红苹果。', { lang: 'en', speak: 'I have a red apple.' }),
   g2EngS(4, '别人问 “What’s your favourite colour?”,你可以回答什么?', 'I like blue.', ['Yes, I do.', 'It’s a cat.', 'I’m eight.'], 'favourite colour 问最喜欢的颜色,要回答颜色:I like blue.', { lang: 'en', speak: 'What’s your favourite colour? I like blue.' }),
   g2EngS(5, '“Open your book, please.” 的意思是什么?', '请打开你的书。', ['请合上你的书。', '请拿走你的书。', '这是你的书吗?'], 'Open 是打开,your book 是你的书,please 表示请。', { lang: 'en', speak: 'Open your book, please.' }),
   ...poemSet({

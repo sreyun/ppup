@@ -101,7 +101,7 @@ export const QUESTIONS = [
   engA(2, '字母 D 的小写是哪一个?', 'd', ['b', 'p', 'q'], '大写 D 对应小写 d,注意和 b 区分。', { lang: 'en', speak: 'D, d' }),
   engA(2, '字母 F 前面是哪个字母?', 'E', ['G', 'H', 'D'], '字母表顺序是……D、E、F、G。', { lang: 'en', speak: 'E, F, G' }),
   engA(3, '早上见到老师,应该说什么?', 'Good morning!', ['Good night!', 'Goodbye!', 'Thank you!'], 'morning 是早上,Good morning! 是早上好。', { lang: 'en', speak: 'Good morning' }),
-  engA(3, '别人对你说 “Hello!”,你可以回答什么?', 'Hello!', ['Good night!', 'Sorry.', 'Goodbye!'], '见面打招呼可以用 Hello! 来回应。', { lang: 'en', speak: 'Hello' }),
+  engA(3, '别人对你说 “Hi!”,你应该回答什么?', 'Hello!', ['Good night!', 'Sorry.', 'Goodbye!'], '见面打招呼时,可以用 Hello! 回应。', { lang: 'en', speak: 'Hello' }),
 
   engC(1, '“红色”的英语是哪一个?', 'red', ['blue', 'green', 'yellow'], 'red 是红色。', { lang: 'en', speak: 'red' }),
   engC(1, '“蓝色”的英语是哪一个?', 'blue', ['red', 'yellow', 'green'], 'blue 是蓝色。', { lang: 'en', speak: 'blue' }),

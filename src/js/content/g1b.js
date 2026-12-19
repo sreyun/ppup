@@ -104,9 +104,9 @@ export const QUESTIONS = [
 
   qNum(1, '“三”的英语是哪一个?', 'three', ['two', 'four', 'five'], 'one 一、two 二、three 三。', { lang: 'en', speak: 'three' }),
   qNum(1, '“seven”表示数字几?', '7', ['6', '8', '9'], 'seven 是 7。', { lang: 'en', speak: 'seven' }),
-  qNum(2, 'five + two = ? 用英语表示结果。', 'seven', ['six', 'eight', 'nine'], '5 + 2 = 7,7 的英语是 seven。', { lang: 'en', speak: 'five plus two is seven' }),
+  qNum(2, 'Five plus two is ___. 选出正确的英文数字。', 'seven', ['six', 'eight', 'nine'], 'five 是 5,two 是 2,5 + 2 = 7,7 的英语是 seven。', { lang: 'en', speak: 'Five plus two is seven' }),
   qNum(2, '“九”的英语是哪一个?', 'nine', ['eight', 'ten', 'six'], 'nine 是九。', { lang: 'en', speak: 'nine' }),
-  qNum(3, 'ten - four = ? 用英语表示结果。', 'six', ['five', 'seven', 'four'], '10 - 4 = 6,6 的英语是 six。', { lang: 'en', speak: 'ten minus four is six' }),
+  qNum(3, 'Ten minus four is ___. 选出正确的英文数字。', 'six', ['five', 'seven', 'four'], 'ten 是 10,four 是 4,10 - 4 = 6,6 的英语是 six。', { lang: 'en', speak: 'Ten minus four is six' }),
   qNum(3, '“one”表示数字几?', '1', ['2', '3', '10'], 'one 是 1。', { lang: 'en', speak: 'one' }),
 
   qAni(1, '“狗”的英语是哪一个?', 'dog', ['cat', 'pig', 'bird'], 'dog 是狗。', { lang: 'en', speak: 'dog' }),

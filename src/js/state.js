@@ -3,6 +3,48 @@ import { SAVE_VERSION, decayMastery, ensureDaily } from './engine.js';
 import { HOUR } from './util.js';
 
 const KEY = 'ppup.save.v1';
+const FLUSH_MS = 400;
+let pendingSave = null;
+let flushTimer = null;
+
+function writeNow(save) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(save));
+  } catch (_) {
+    /* 存储已满或被禁用时忽略,下次再存 */
+  }
+}
+
+// 存档越用越大(实测约 75 KB),每次变动都同步序列化 + 写 localStorage 会拖慢答题。
+// 改成短防抖:400 毫秒内的多次改动合并成一次写入;页面隐藏、关闭前立即落盘,不会丢进度。
+export function persist(save) {
+  pendingSave = save;
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    const s = pendingSave;
+    pendingSave = null;
+    if (s) writeNow(s);
+  }, FLUSH_MS);
+}
+
+export function flushSave() {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  const s = pendingSave;
+  pendingSave = null;
+  if (s) writeNow(s);
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.addEventListener('pagehide', flushSave);
+  window.addEventListener('beforeunload', flushSave);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushSave();
+  });
+}
 
 export function loadSave(now) {
   try {
@@ -70,15 +112,12 @@ export function validateCloudSave(data) {
   return normalizeSave(data);
 }
 
-export function persist(save) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(save));
-  } catch (_) {
-    /* 存储已满或被禁用时忽略,下次再存 */
-  }
-}
-
 export function wipeSave() {
+  pendingSave = null;
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
   localStorage.removeItem(KEY);
 }
 

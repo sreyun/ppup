@@ -23,24 +23,38 @@ function plainQ(b, kp) {
   return { id: `test-${kp}-${Math.random()}`, kp, difficulty: 1, type: 'choice', stem: 't', options: ['a', 'b', 'c', 'd'], answer: 0, hints: ['h0', 'h1', 'h2'], mis: {} };
 }
 
-test('创建对局:普通关 3 只怪、4 颗心、计划 10 题;Boss 关 3 个阶段', () => {
+test('创建对局:题量按目标值定,怪物血量由题量反推;Boss 关 3 个阶段', () => {
   const s = fresh();
   const b = battle(s, 'g2-math-1');
   assert.equal(b.monsters.length, 3);
-  assert.equal(b.monsters[0].hp, 20);
-  assert.equal(b.hearts, 4);
-  assert.equal(b.maxHearts, 4);
+  assert.equal(b.target, 10, '低年级普通关目标 10 题');
   assert.equal(b.plan.length, 10);
+  assert.equal(b.monsters[0].hp, E.monsterHp(s, { count: 3, target: 10, now: T0 }), '怪物血量由目标题量反推');
+  assert.equal(b.hearts, E.heartsFor(10));
+  assert.equal(b.maxHearts, b.hearts);
   assert.equal(b.isBoss, false);
-  const boss = battle(fresh(5, 'shield'), 'g5-math-boss', T0);
+  assert.ok(b.ladder >= 1 && b.ladder <= 5, '难度阶梯在 1-5 星之间');
+  const sb = fresh(5, 'shield');
+  const boss = battle(sb, 'g5-math-boss', T0);
   assert.equal(boss.isBoss, true);
   assert.equal(boss.monsters.length, 1);
-  assert.equal(boss.monsters[0].hp, E.MONSTER_HP.boss);
+  assert.equal(boss.target, 20, '高年级 Boss 关目标 20 题');
+  assert.equal(boss.monsters[0].hp, E.monsterHp(sb, { boss: true, count: 1, target: 20, now: T0 }));
   assert.equal(boss.shield, 1, '盾卫骑士开局自带 1 层护盾');
   assert.equal(boss.bossPhase, 1);
   assert.equal(boss.weak.length, 1, '一阶段只暴露一个弱点');
   assert.equal(boss.weakAll.length, 2, 'Boss 有两个潜在弱点');
-  assert.equal(boss.plan.length, 16);
+  assert.equal(boss.plan.length, 20);
+  assert.ok(boss.ladder > b.ladder, '高年级的 Boss 关比低年级普通关更难');
+});
+
+test('难度阶梯:同一课程里越靠后的关卡起点越高,Boss 再加一档', () => {
+  const s = fresh();
+  const first = E.ladderDifficulty(s, { id: 'g2-math-1', kps: ['g2.math.addsub'] });
+  const last = E.ladderDifficulty(s, { id: 'g2-poem-boss', boss: '无字诗卷', kps: ['g2.poem'] });
+  const boss = E.ladderDifficulty(s, { id: 'g2-math-boss', boss: '钟楼守卫', kps: ['g2.math.addsub'] });
+  assert.ok(last > first, `末关(${last})应比首关(${first})难`);
+  assert.ok(boss > E.ladderDifficulty(s, { id: 'g2-math-6', kps: ['g2.math.pattern'] }), 'Boss 关比同区域前面的关卡难');
 });
 
 test('Boss 阶段按血量比例划分', () => {
@@ -69,6 +83,10 @@ test('出题:按档案计划出题,记录题目状态与掌握度快照', () => 
 test('答对:伤害、连击、灵感、掌握度、金币经验与击倒判定', () => {
   const s = fresh(2, 'sword');
   const b = battle(s, 'g2-math-1');
+  b.monsters.forEach((m) => {
+    m.hp = 20;
+    m.max = 20;
+  });
   const q1 = C.nextQuestion(b, s, b.rng, T0);
   q1.difficulty = 1;
   const ev1 = C.resolveCorrect(b, s, { now: T0 + 1200 });
@@ -103,7 +121,7 @@ test('第一次答错:不扣血、不记错题本、不扣掌握度,只追问并
   assert.deepEqual(ev, []);
   assert.equal(b.attempt, 2);
   assert.equal(b.combo, 2, '星剑士答错连击减半');
-  assert.equal(b.hearts, 4);
+  assert.equal(b.hearts, E.heartsFor(10), '低年级普通关目标 10 题,生命值按公式计算');
   assert.equal(Object.keys(s.wrongBook).length, 0);
   assert.equal(E.getMastery(s, 'g2.math.addsub').score, 0);
   assert.equal(C.attemptNoFor(b), 2);
@@ -112,6 +130,7 @@ test('第一次答错:不扣血、不记错题本、不扣掌握度,只追问并
 test('提示后答对:按职业给 80%/50% 伤害与一半经验,仍消耗一次连击机会', () => {
   const medic = fresh(2, 'medic');
   const bm = battle(medic, 'g2-math-1');
+  bm.monsters[0].hp = 20;
   const q = C.nextQuestion(bm, medic, bm.rng, T0);
   q.difficulty = 1;
   C.resolveFirstWrong(bm, medic);
@@ -125,6 +144,7 @@ test('提示后答对:按职业给 80%/50% 伤害与一半经验,仍消耗一次
 
   const sword = fresh(2, 'sword');
   const bs = battle(sword, 'g2-math-1');
+  bs.monsters[0].hp = 20;
   const qs = C.nextQuestion(bs, sword, bs.rng, T0);
   qs.difficulty = 1;
   bs.helped = true;
@@ -136,6 +156,7 @@ test('提示后答对:按职业给 80%/50% 伤害与一半经验,仍消耗一次
 test('星剑士追光斩:下一题答对直接 +2 连击,且这次伤害吃到连击加成', () => {
   const s = fresh(2, 'sword');
   const b = battle(s, 'g2-math-1');
+  b.monsters[0].hp = 20;
   const q = C.nextQuestion(b, s, b.rng, T0);
   q.difficulty = 1;
   b.combo = 2;
@@ -160,6 +181,10 @@ test('连点三题都在 1 秒内:第三次触发乱点保护,超时则清零', 
 test('普通关:三只怪全部逃跑且一只都没打败 → 失败(不算通关)', () => {
   const s = fresh(2, 'sword');
   const b = battle(s, 'g2-math-1');
+  b.monsters.forEach((m) => {
+    m.hp = 20;
+    m.max = 20;
+  });
   for (let i = 0; i < 3; i++) {
     const q = C.nextQuestion(b, s, b.rng, T0);
     C.resolveFirstWrong(b, s);
@@ -173,7 +198,7 @@ test('普通关:三只怪全部逃跑且一只都没打败 → 失败(不算通�
       C.advanceMonster(b);
     }
     if (i === 2) {
-      assert.equal(b.hearts, 1, '三次掉血后还剩 1 颗心');
+      assert.equal(b.hearts, E.heartsFor(10) - 3, '三次掉血后还剩 heartsFor(10)-3 颗心');
       assert.equal(b.lastOutcome, 'lost_all_fled');
       assert.equal(C.battleOutcome(b), 'lost_all_fled');
     }
@@ -186,6 +211,10 @@ test('普通关:三只怪全部逃跑且一只都没打败 → 失败(不算通�
 test('普通关:打败过至少一只怪,其余逃跑,仍可通关', () => {
   const s = fresh(2, 'sword');
   const b = battle(s, 'g2-math-1');
+  b.monsters.forEach((m) => {
+    m.hp = 20;
+    m.max = 20;
+  });
   // 打败第一只
   for (let i = 0; i < 2; i++) {
     const q = C.nextQuestion(b, s, b.rng, T0);
@@ -219,7 +248,7 @@ test('盾卫骑士:护盾抵消一次掉血,Boss 战生命归零判负,坚守技
   let res = C.resolveSecondWrong(b, s, { given: 1, now: T0 + 1000 });
   assert.equal(res.block, 'shield');
   assert.ok(res.events.includes('blocked'));
-  assert.equal(b.hearts, 4);
+  assert.equal(b.hearts, E.heartsFor(20), '五年级 Boss 关目标 20 题,生命值按公式计算');
   assert.equal(b.shield, 0);
   assert.equal(b.monsters[0].fled, false, 'Boss 不会逃跑');
   assert.ok(res.events.includes('boss_counter'));
@@ -229,7 +258,7 @@ test('盾卫骑士:护盾抵消一次掉血,Boss 战生命归零判负,坚守技
   C.resolveFirstWrong(b, s);
   res = C.resolveSecondWrong(b, s, { given: 1, now: T0 + 3000 });
   assert.equal(res.block, 'hurt');
-  assert.equal(b.hearts, 3);
+  assert.equal(b.hearts, E.heartsFor(20) - 1, '护盾抵消一次后,再掉血减 1');
 
   // 坚守:本题第二次答错不掉血
   b.classSkillOn = 'guard';
@@ -239,21 +268,16 @@ test('盾卫骑士:护盾抵消一次掉血,Boss 战生命归零判负,坚守技
   res = C.resolveSecondWrong(b, s, { given: 1, now: T0 + 5000 });
   assert.equal(res.block, 'guard');
   assert.ok(res.events.includes('guarded'));
-  assert.equal(b.hearts, 3);
+  assert.equal(b.hearts, E.heartsFor(20) - 1, '坚守技能生效,不掉血');
   assert.equal(b.classSkillOn, null);
 
-  // 再错两次,生命归零判负
-  for (let i = 0; i < 2; i++) {
+  // 再错六次,生命归零判负(heartsFor(20)=7,已掉 1 次血剩 6)
+  for (let i = 0; i < 6; i++) {
     C.nextQuestion(b, s, b.rng, T0 + 6000 + i * 2000);
     C.resolveFirstWrong(b, s);
     res = C.resolveSecondWrong(b, s, { given: 1, now: T0 + 7000 + i * 2000 });
   }
-  assert.equal(b.hearts, 1);
-  C.nextQuestion(b, s, b.rng, T0 + 11000);
-  C.resolveFirstWrong(b, s);
-  res = C.resolveSecondWrong(b, s, { given: 1, now: T0 + 12000 });
-  assert.equal(b.hearts, 0);
-  assert.equal(res.block, 'hurt');
+  assert.equal(b.hearts, 0, '又掉 6 次血,生命归零');
   assert.equal(C.battleOutcome(b), 'lost');
   assert.notEqual(C.battleOutcome(b), 'won');
 });
@@ -307,6 +331,9 @@ test('Boss 阶段切换:二阶段露出两个弱点,三阶段提示后答对伤�
   assert.deepEqual(b.weak, ['g5.math.decmul']);
   const m = b.monsters[0];
   m.hp = 65;
+  m.max = 90; // 65/90 处于第一阶段,打到 45/90 时跨入第二阶段
+  b.hearts = E.heartsFor(20) - 2; // 先掉 2 颗心,便于验证跨阶段回血
+  const heartsBefore = b.hearts;
   const q = plainQ(b, b.weakAll[0]);
   b.q = q;
   b.combo = 0;
@@ -316,11 +343,13 @@ test('Boss 阶段切换:二阶段露出两个弱点,三阶段提示后答对伤�
   assert.ok(ev.includes('boss_phase_2'));
   assert.equal(b.bossPhase, 2);
   assert.deepEqual(b.weak, ['g5.math.decmul', 'g5.math.decdiv'], '二阶段两个弱点都生效');
+  assert.equal(b.hearts, heartsBefore + 1, 'Boss 跨阶段回 1 颗心');
 
   // 三阶段:提示后答对(attempt=2)伤害再减半;一次答对不受影响
   b.bossPhase = 3;
   b.weak = b.weakAll.slice();
   m.hp = 31;
+  m.max = 90;
   b.attempt = 2;
   b.combo = 0;
   const q2 = plainQ(b, b.weakAll[1]);

@@ -35,6 +35,32 @@ const EMOTION = {
 let enabled = true;
 let voices = [];
 
+// 语音是否真的出声:有的环境(无音色、被系统静音、自动化测试)语音合成不会真正播报,
+// 但 onend 也不触发,原来的做法只能干等「1500 + 字数 × 330」毫秒的兜底超时,流程被卡住好几秒。
+// 做法:每句起播后短时间内没有 onstart,就认为没出声,立刻放行;连续失败几次后直接跳过朗读,
+// 直到音色列表变化(家长换音色、浏览器加载完音色)再重新探测。
+const START_TIMEOUT = 600;
+const START_TIMEOUT_NO_VOICE = 350;
+const MAX_SILENT_STRIKES = 2;
+let silentStrikes = 0;
+let speechAlive = true;
+
+function markSilent() {
+  silentStrikes += 1;
+  if (silentStrikes >= MAX_SILENT_STRIKES) speechAlive = false;
+}
+
+function markHeard() {
+  silentStrikes = 0;
+  speechAlive = true;
+}
+
+// 家长端试听、切换音色后重新探测语音是否可用
+export function resetSpeechProbe() {
+  silentStrikes = 0;
+  speechAlive = true;
+}
+
 export function speechSupported() {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
 }
@@ -46,11 +72,13 @@ export function recognitionSupported() {
 export function setVoiceEnabled(v) {
   enabled = v;
   if (!v && speechSupported()) window.speechSynthesis.cancel();
+  if (v) resetSpeechProbe();
 }
 
 function loadVoices() {
   if (!speechSupported()) return;
   voices = window.speechSynthesis.getVoices();
+  if (voices.length) resetSpeechProbe();
 }
 
 if (speechSupported()) {
@@ -141,6 +169,7 @@ let speakToken = 0;
 export function speak(text, { role = 'narrator', band = 'low', lang = 'zh-CN', emotion = '', interrupt = true, prefs = {} } = {}) {
   if (!enabled || !speechSupported() || !text) return Promise.resolve();
   if (interrupt) window.speechSynthesis.cancel();
+  if (!speechAlive) return Promise.resolve();
   const token = ++speakToken;
   const isEn = lang.startsWith('en');
   const content = isEn ? String(text) : speakable(text);
@@ -163,14 +192,33 @@ export function speak(text, { role = 'narrator', band = 'low', lang = 'zh-CN', e
       u.pitch = Math.max(0.5, Math.min(2, basePitch * emo.pitch));
       u.volume = 1;
       let done = false;
+      let started = false;
       const finish = () => {
         if (!done) {
           done = true;
+          clearTimeout(startTimer);
+          clearTimeout(safetyTimer);
           resolve();
         }
       };
-      // 有的浏览器没有中文音色或不触发 onend:按字数估一个最长等待时间,保证流程不会卡住
-      setTimeout(finish, 1500 + s.length * 330);
+      // 起播看门狗:迟迟不出声就当作没有语音,马上放行,不让流程干等
+      const startTimer = setTimeout(() => {
+        if (!started && !done) {
+          markSilent();
+          try {
+            window.speechSynthesis.cancel();
+          } catch (_) {
+            /* 忽略 */
+          }
+          finish();
+        }
+      }, voices.length ? START_TIMEOUT : START_TIMEOUT_NO_VOICE);
+      // 兜底:极少数情况 onstart 触发了但 onend 丢失,按字数估一个上限
+      const safetyTimer = setTimeout(finish, 2000 + s.length * 330);
+      u.onstart = () => {
+        started = true;
+        markHeard();
+      };
       u.onend = finish;
       u.onerror = finish;
       window.speechSynthesis.speak(u);
@@ -180,6 +228,7 @@ export function speak(text, { role = 'narrator', band = 'low', lang = 'zh-CN', e
     (p, s, i) =>
       p.then(() => {
         if (token !== speakToken) return undefined;
+        if (!speechAlive) return undefined;
         const pause = i === 0 ? 0 : /[??]$/.test(sentences[i - 1]) ? 260 : 160;
         return new Promise((r) => setTimeout(r, pause)).then(() => one(s, i));
       }),

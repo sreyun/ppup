@@ -5,6 +5,8 @@ import { readFile, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { extname, join, normalize, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { createStore } from './store.mjs';
 import { hashPassword, verifyPassword, normalizeUsername, passwordProblem, loadSecret, signToken, verifyToken, createLimiter } from './auth.mjs';
 import { aiConfig, screenQuestion, askTutor } from './tutor.mjs';
@@ -20,7 +22,13 @@ const TYPES = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
 };
+// 这些类型压缩收益明显(纯文本),其余(图片等)已经压过就不再压
+const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.txt', '.json', '.svg']);
+const COMPRESS_MIN = 512;
 const MAX_BODY = 2 * 1024 * 1024;
+const STATIC_CACHE_MAX = 300;
+
+const acceptsGzip = (req) => /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
 
 class HttpError extends Error {
   constructor(status, code, message) {
@@ -204,15 +212,39 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     },
   };
 
+  // 静态文件缓存:按「路径 + mtime + 大小」判断新鲜度,命中就不再读盘。
+  // 同时预存 ETag 与 gzip 版本,省掉每次请求的读盘、哈希和压缩。
+  const staticCache = new Map();
+
+  async function loadStatic(file) {
+    const st = await stat(file);
+    if (!st.isFile()) throw new Error('not file');
+    const hit = staticCache.get(file);
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit;
+    const raw = await readFile(file);
+    const ext = extname(file);
+    const entry = {
+      mtimeMs: st.mtimeMs,
+      size: st.size,
+      type: TYPES[ext] || 'application/octet-stream',
+      etag: `"${createHash('sha1').update(raw).digest('base64url')}"`,
+      raw,
+      gzip: COMPRESSIBLE.has(ext) && raw.length >= COMPRESS_MIN ? gzipSync(raw, { level: 6 }) : null,
+    };
+    if (staticCache.size >= STATIC_CACHE_MAX && !staticCache.has(file)) staticCache.delete(staticCache.keys().next().value);
+    staticCache.set(file, entry);
+    return entry;
+  }
+
   async function serveStatic(req, res, pathname) {
     let p = pathname;
     if (p === '/' || p === '') p = '/index.html';
     const allowed = p === '/index.html' || p === '/version.txt' || p === '/favicon.ico' || p.startsWith('/src/');
     let file = allowed ? normalize(join(root, p)) : join(root, 'index.html');
     if (!file.startsWith(root)) file = join(root, 'index.html');
+    let entry;
     try {
-      const st = await stat(file);
-      if (!st.isFile()) throw new Error('not file');
+      entry = await loadStatic(file);
     } catch (_) {
       if (p === '/version.txt') {
         res.writeHead(200, { 'content-type': TYPES['.txt'], 'cache-control': 'no-store' });
@@ -222,13 +254,50 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
         res.writeHead(404, { 'content-type': TYPES['.txt'] });
         return res.end('not found');
       }
-      file = join(root, 'index.html');
+      try {
+        entry = await loadStatic(join(root, 'index.html'));
+      } catch (e2) {
+        res.writeHead(404, { 'content-type': TYPES['.txt'] });
+        return res.end('not found');
+      }
     }
-    const ext = extname(file);
     const cache = p === '/version.txt' ? 'no-store' : 'no-cache';
-    res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': cache, 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' });
+    const headers = {
+      'content-type': entry.type,
+      'cache-control': cache,
+      etag: entry.etag,
+      vary: 'accept-encoding',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'same-origin',
+    };
+    // 条件请求:内容没变就回 304,省掉整个响应体
+    const inm = String(req.headers['if-none-match'] || '');
+    if (inm && inm.split(',').some((t) => t.trim() === entry.etag || t.trim() === `W/${entry.etag}` || t.trim() === '*')) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    const useGzip = entry.gzip && acceptsGzip(req);
+    const body = useGzip ? entry.gzip : entry.raw;
+    if (useGzip) headers['content-encoding'] = 'gzip';
+    headers['content-length'] = body.length;
+    res.writeHead(200, headers);
     if (req.method === 'HEAD') return res.end();
-    return res.end(await readFile(file));
+    return res.end(body);
+  }
+
+  // 接口响应:体积大的(主要是存档下载)按需 gzip,小响应不压,省 CPU
+  function sendJson(req, res, status, payload) {
+    const body = Buffer.from(JSON.stringify(payload));
+    const headers = { 'content-type': TYPES['.json'], 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+    if (body.length >= COMPRESS_MIN && acceptsGzip(req)) {
+      headers['content-encoding'] = 'gzip';
+      headers.vary = 'accept-encoding';
+      res.writeHead(status, headers);
+      return res.end(gzipSync(body, { level: 6 }));
+    }
+    headers['content-length'] = body.length;
+    res.writeHead(status, headers);
+    return res.end(body);
   }
 
   const server = createHttpServer(async (req, res) => {
@@ -248,16 +317,15 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
         const handler = routes[`${req.method} ${pathname}`];
         if (!handler) throw new HttpError(404, 'not_found', '没有这个接口');
         const out = await handler(req);
-        res.writeHead(200, { 'content-type': TYPES['.json'], 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-        return res.end(JSON.stringify(out));
+        return sendJson(req, res, 200, out);
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method', '不支持');
       return await serveStatic(req, res, pathname);
     } catch (e) {
       const status = e.status || 500;
       if (status >= 500 && e.code !== 'ai_failed' && e.code !== 'ai_disabled') console.error(e);
-      if (!res.headersSent) res.writeHead(status, { 'content-type': TYPES['.json'], 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ error: e.code || 'server_error', message: e.status ? e.message : '服务器出错了', ...(e.extra || {}) }));
+      if (!res.headersSent) return sendJson(req, res, status, { error: e.code || 'server_error', message: e.status ? e.message : '服务器出错了', ...(e.extra || {}) });
+      res.end();
     }
   });
 

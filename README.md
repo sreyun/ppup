@@ -14,7 +14,7 @@ npm start              # 默认 http://127.0.0.1:8080
 ```
 
 - 首次打开先由家长设置 4 位密码、选择年级与学期,再给孩子起名字、选职业。
-- 本地验证:Node 22 下 `npm run verify`(语法与引用检查 + 单元测试)。
+- 本地验证:Node 22 下 `npm run verify`(语法与引用检查 + 内容审计 + 单元测试,内容审计命令 npm run audit、性能探针 npm run perf、关卡模拟 npm run sim)。
 - 浏览器走查:`npm install` 后先启动服务(或 `AI_PROVIDER=mock npm start`),再执行
   `BASE=http://127.0.0.1:8080/ CHROMIUM=<Chrome/Chromium 路径> SHOTS=e2e-shots npm run e2e`。
   完整服务下走查会真实走完“注册 → 上传存档 → 打开自由提问 → 提问 → Boss 战通关”。
@@ -23,7 +23,8 @@ npm start              # 默认 http://127.0.0.1:8080
 
 - **10 册课程**:一年级至五年级,每年级分上、下两学期,按上海小学教材单元组织,全部可在家长端切换,进度与掌握度按课程分别保留。
 - 每册 14-16 个核心知识点、4 个区域(数塔城/数学、墨香林/语文、彩虹港/英语、诗仙阁/古诗词)、18-22 个关卡(每区含一个 Boss 关),共 144 个知识点、187 个关卡、872 道手写题(含 20 道综合探究多选题)。
-- **数学**:计算题由 27 个参数化出题器实时生成(d1-d5 五档难度),覆盖 10/20 以内加减、退位减法、乘除法、小数、分数、方程、面积体积、统计概率、行程、因数倍数等;每题带三级提示与错因选项。
+- **关卡长度与难度**:每关先定目标题量(低年级普通关 10 题、Boss 16 题;高年级普通关 12 题、Boss 20 题),再由「平均每题伤害 × 目标题量」反推怪物血量;课程里越靠后的关卡起点难度越高(1→4.5 星,Boss 再 +0.75 星),并叠加掌握度修正、战斗内连对/连错偏移与失败降档,保证一路打上去越来越有挑战。
+- **数学**:由 60 个参数化出题器实时生成(d1-d5 五档难度),覆盖计算、概念、图形、统计、行程、分数与方程等;每个知识点可无限出题,每题带三级提示与错因选项。
 - **语文、英语、古诗词**:每册 6 道/知识点以上,按“基础巩固 → 应用迁移 → 思维提升 → 综合探究”分层;二、五年级上学期额外补充 d4-d5 字谜、一词多义、句式转换、寓意概括、名著勾连等拓展题。
 - **综合探究多选题**:每册 2 道(d4-d5),要求把全部正确选项找齐,少选、多选、错选都判错;可点选或按键盘 A-D 勾选/取消、回车提交,答错后清空重答,二次答错会标出全部正确项并讲解。
 - 题目数据在 `src/js/content/`,生成器在 `mathgen.js`(二、五年级上)与 `mathgen_more.js`(其余册);`tiny.js` 提供紧凑题库与古诗接句生成器,`multi.js` 提供各册综合探究多选题。
@@ -71,7 +72,8 @@ src/js/main.js             启动、页面注册、时长/护眼计时
 src/js/combat.js           战斗规则核心(纯逻辑)
 src/js/engine.js           掌握度、选题、调难、伤害、奖励、错题、商城等纯逻辑
 src/js/content/            10 册课程:g1 g1b g2 g2b g3 g3b g4 g4b g5 g5b
-  mathgen.js / mathgen_more.js  数学参数化出题器(共 27 个生成器)
+  mathgen.js / mathgen_more.js / mathgen_concept.js / mathgen_concept2.js  数学参数化出题器(共 60 个生成器)
+  validate.js              内容校验器(学科不串、题目不重复、提示到位、题量足够)
   tiny.js                  紧凑题库/古诗接句构造器
   extends.js               二、五年级(上)思维拓展题
   multi.js                 各册综合探究多选题(每册 2 题)
@@ -84,7 +86,7 @@ src/js/companion.js voice.js voicematch.js ui.js state.js ctx.js util.js icons.j
 server/                    账号/存档/自由提问/静态托管(Node 自带模块)
 tests/                     combat / engine / content / server / voice-companion 单元测试
 tests/e2e/smoke.mjs        Playwright 浏览器走查(桌面 + 手机,真实通关)
-scripts/                   check-syntax.mjs e2e.sh
+scripts/                   check-syntax.mjs content-audit.mjs perf-probe.mjs stage-sim.mjs e2e.sh
 docs/                      服务端说明、开发验证流水线
 Dockerfile deploy/nginx.conf .wpecs/pipeline.yaml   现有静态部署与流水线配置
 ```

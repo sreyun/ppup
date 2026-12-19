@@ -101,7 +101,7 @@ export const QUESTIONS = [
   qRd(3, '小刺猬找到什么背回家?', '掉在地上的果子', ['田里的青菜', '树上的叶子', '河里的鱼'], '“找到掉在地上的果子,就背着果子高高兴兴地回家了”。', { passage: STORY }),
   qRd(3, '从短文看,小刺猬背上的硬刺有什么作用?', '保护自己', ['帮助跑步', '用来游泳', '用来唱歌'], '遇到危险时缩成小刺球,硬刺能保护自己。', { passage: STORY }),
 
-  qShop(1, '“面包”的英语是哪一个?', 'bread', ['juice', 'egg', 'milk'], 'bread 是面包。', { lang: 'en', speak: 'bread' }),
+  qShop(1, '“超市”的英语是哪一个?', 'supermarket', ['library', 'hospital', 'park'], 'supermarket 是超市。', { lang: 'en', speak: 'supermarket' }),
   qShop(1, '“果汁”的英语是哪一个?', 'juice', ['bread', 'egg', 'water'], 'juice 是果汁。', { lang: 'en', speak: 'juice' }),
   qShop(2, '“鸡蛋”的英语是哪一个?', 'egg', ['apple', 'bread', 'juice'], 'egg 是鸡蛋。', { lang: 'en', speak: 'egg' }),
   qShop(2, '“How much is it?”是在问什么?', '多少钱', ['几岁了', '什么颜色', '在哪里'], 'How much 问价钱,is it 指“它”。', { lang: 'en', speak: 'How much is it?' }),

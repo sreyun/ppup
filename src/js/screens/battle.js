@@ -1014,7 +1014,12 @@ function finish(outcome, { retreated = false, timedOut = false } = {}) {
     const answered = Math.max(1, b.asked);
     res.firstTryRate = Math.round((b.firstTry / answered) * 100);
     res.stars = E.calcStars({ cleared, firstTryRate: b.firstTry / answered, usedHelp: b.usedHelp, isBoss: b.isBoss });
-    const rec = s.stages[b.stage.id] || { stars: 0, clears: 0 };
+    const rec = s.stages[b.stage.id] || { stars: 0, clears: 0, fails: 0 };
+    // 每天的答题数与一次答对数:用来估计孩子的水平,让每关题量稳定在目标值附近
+    const day = E.dayRecord(s, t);
+    day.answered += b.asked;
+    day.firstTry += b.firstTry;
+    day.correct += b.correctCount;
     if (cleared) {
       res.newStars = Math.max(0, res.stars - rec.stars);
       const firstClear = rec.clears === 0;
@@ -1027,6 +1032,7 @@ function finish(outcome, { retreated = false, timedOut = false } = {}) {
         res.tickets += 2;
       }
       rec.clears += 1;
+      rec.fails = 0;
       rec.stars = Math.max(rec.stars, res.stars);
       s.stages[b.stage.id] = rec;
       E.ensureDaily(s, t);
@@ -1034,6 +1040,10 @@ function finish(outcome, { retreated = false, timedOut = false } = {}) {
       E.dayRecord(s, t).stages += 1;
       if (res.stars === 3) s.daily.threeStars += 1;
       s.companion.bondPts += 1;
+    } else if (!retreated && !timedOut) {
+      // 没打过:记一次失败,下次开局先降一星起步
+      rec.fails = (rec.fails || 0) + 1;
+      s.stages[b.stage.id] = rec;
     }
   }
   const beforeTickets = s.wallet.tickets;

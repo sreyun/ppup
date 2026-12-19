@@ -2,7 +2,7 @@
 // 创建对局、按配比出题、判题、伤害/连击/职业被动、Boss 三阶段、怪物逃跑与错题回访、胜负判定。
 // 界面层(screens/battle.js)只负责把这里返回的事件演出来。
 // 数值来自策划案,标注“建议值”的待上线后按数据校准。
-import { findStage, kpName } from './content/index.js';
+import { findStage, kpName, subjectOfKp, subjectsOfStage } from './content/index.js';
 import * as E from './engine.js';
 import { HOUR, clamp } from './util.js';
 
@@ -27,21 +27,21 @@ export const BOSS_PHASE_INFO = {
   3: { name: '第三阶段 · 挑战', hint: 'Boss 全力防御,一次答对才能打出全额伤害' },
 };
 
-function monsterMax(boss) {
-  return boss ? E.MONSTER_HP.boss : E.MONSTER_HP.normal;
-}
-
 // 创建一场战斗。返回的 b 会被后续纯函数原地更新。
 export function createBattle({ save, stageId, reviewEntry = null, now, rng }) {
   const info = reviewEntry ? reviewInfo(reviewEntry) : findStage(stageId);
   if (!info) throw new Error(`没有这个关卡:${stageId}`);
   const { stage, region } = info;
   const isBoss = !!stage.boss && !reviewEntry;
+  // 每关先定题量,再由题量反推怪物血量:等级、武器变强后题量不会缩水
+  const target = E.stageTarget(save, isBoss);
+  const bossHp = E.monsterHp(save, { boss: true, count: 1, target, now });
+  const normalHp = E.monsterHp(save, { boss: false, count: (stage.monsters || []).length || 1, target, now });
   const monsters = reviewEntry
     ? [{ id: `review:${reviewEntry.key}`, name: '逃跑的怪', hp: 1, max: 1, boss: false, fled: false }]
     : isBoss
-      ? [{ id: `boss:${stage.id}`, name: stage.boss, hp: monsterMax(true), max: monsterMax(true), boss: true, fled: false }]
-      : stage.monsters.map((n, i) => ({ id: `${stage.id}:${i}`, name: n, hp: monsterMax(false), max: monsterMax(false), boss: false, fled: false }));
+      ? [{ id: `boss:${stage.id}`, name: stage.boss, hp: bossHp, max: bossHp, boss: true, fled: false }]
+      : stage.monsters.map((n, i) => ({ id: `${stage.id}:${i}`, name: n, hp: normalHp, max: normalHp, boss: false, fled: false }));
 
   // Boss 的两个弱点:本关知识点里掌握度最低的两个
   const weakAll = isBoss
@@ -58,12 +58,15 @@ export function createBattle({ save, stageId, reviewEntry = null, now, rng }) {
     isBoss,
     review: reviewEntry || null,
     rng,
-    plan: reviewEntry ? [{ source: 'wrong', kp: reviewEntry.kp, wrongKey: reviewEntry.key }] : E.buildPlan(save, stage, rng, now, isBoss ? 16 : 10),
+    plan: reviewEntry ? [{ source: 'wrong', kp: reviewEntry.kp, wrongKey: reviewEntry.key }] : E.buildPlan(save, stage, rng, now, target),
+    target,
+    // 难度阶梯:越靠后的关卡起点越高;同一关失败过就先降一档,免得孩子一直卡在太难的题上
+    ladder: reviewEntry ? null : E.ladderDifficulty(save, stage),
     idx: 0,
     monsters,
     mIdx: 0,
-    hearts: E.BASE_HEARTS,
-    maxHearts: E.BASE_HEARTS,
+    hearts: reviewEntry ? E.BASE_HEARTS : E.heartsFor(target),
+    maxHearts: reviewEntry ? E.BASE_HEARTS : E.heartsFor(target),
     shield: save.profile.classId === 'shield' ? 1 : 0,
     insp: 0,
     combo: 0,
@@ -71,7 +74,7 @@ export function createBattle({ save, stageId, reviewEntry = null, now, rng }) {
     streakRight: 0,
     streakWrong: 0,
     fastStreak: 0,
-    offset: 0,
+    offset: startOffset(save, stage, reviewEntry),
     used: new Set(),
     asked: 0,
     firstTry: 0,
@@ -118,6 +121,16 @@ function reviewInfo(entry) {
   };
 }
 
+// 开局难度偏移:这一关上次没打过,先降一星起步;连续失败两次以上再降一星
+function startOffset(save, stage, reviewEntry) {
+  if (reviewEntry) return 0;
+  const rec = save.stages && save.stages[stage.id];
+  const fails = (rec && rec.fails) || 0;
+  if (fails >= 2) return -2;
+  if (fails >= 1) return -1;
+  return 0;
+}
+
 // 当前作答算“第一次”还是“提示后”:用过请教/排除,或已经答错过一次
 export function attemptNoFor(b) {
   return b.attempt > 1 || b.helped ? Math.max(2, b.attempt) : 1;
@@ -132,20 +145,38 @@ export function nextQuestion(b, save, rng, now) {
   }
   const slot = b.plan[b.idx++];
   let q;
+  let source = slot.source;
   if (slot.source === 'wrong' && save.wrongBook[slot.wrongKey]) {
     q = E.variantFor(save, save.wrongBook[slot.wrongKey], rng, now);
     q.wrongKey = slot.wrongKey;
   } else {
     const kp = slot.kp || b.stage.kps[0];
-    const diff = E.targetDifficulty(E.getMastery(save, kp).score, b.offset);
+    const diff = E.targetDifficulty(E.getMastery(save, kp).score, b.offset, b.ladder);
     q = E.pickQuestion(save, kp, diff, b.used, rng, now);
+    // 这一关该知识点的题出完了:换一个同学科还有新题的知识点,绝不把同一道题再出一遍
+    if (!b.review && (b.used.has(q.id) || b.used.has(q.stem))) {
+      const alt = E.freshKpFor(save, b.stage, b.used, rng);
+      if (alt) {
+        q = E.pickQuestion(save, alt, E.targetDifficulty(E.getMastery(save, alt).score, b.offset, b.ladder), b.used, rng, now);
+        source = b.stage.kps.includes(alt) ? 'new' : 'review';
+      }
+    }
+  }
+  // 兜底:普通关卡的题目必须属于本关学科,绝不把语文或数学题混进英语关
+  if (!b.review) {
+    const subjects = subjectsOfStage(b.stage);
+    if (subjects.size && !subjects.has(subjectOfKp(q.kp))) {
+      const kp = b.stage.kps[0];
+      q = E.pickQuestion(save, kp, E.targetDifficulty(E.getMastery(save, kp).score, b.offset, b.ladder), b.used, rng, now);
+      source = 'new';
+    }
   }
   if (!(q.kp in b.before)) b.before[q.kp] = E.getMastery(save, q.kp).score;
   b.used.add(q.id);
   b.used.add(q.stem);
   Object.assign(b, {
     q,
-    source: slot.source,
+    source,
     attempt: 1,
     helped: false,
     eliminated: false,
@@ -275,9 +306,21 @@ export function resolveCorrect(b, save, { viaVoice = false, counts = true, now }
       b.bossPhase += 1;
       b.weak = b.weakAll.slice(0, b.bossPhase >= 2 ? 2 : 1);
       addEvent(events, `boss_phase_${b.bossPhase}`);
+      // 关卡变长后,一关里能掉的心的次数也变多:每跨过一个阶段回 1 颗心,让坚持的孩子打得完
+      if (b.hearts < b.maxHearts) {
+        b.hearts += 1;
+        addEvent(events, 'heal');
+      }
     }
   }
-  if (m.hp <= 0) addEvent(events, 'monster_defeated');
+  if (m.hp <= 0) {
+    addEvent(events, 'monster_defeated');
+    // 击倒一只怪回 1 颗心(回访关只有一只 1 血怪,不加)
+    if (!b.review && !m.boss && b.hearts < b.maxHearts) {
+      b.hearts += 1;
+      addEvent(events, 'heal');
+    }
+  }
 
   if (hits.weakHit) addEvent(events, 'weak_hit');
   if (hits.armored) addEvent(events, 'armored');

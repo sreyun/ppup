@@ -1,6 +1,6 @@
 {
   "name": "ppup",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "星光秘境:上海小学 1-5 年级闯关学习网页游戏(答题对战 + 陪伴导师 + 家长守护)",
   "type": "module",
@@ -11,8 +11,11 @@
     "start": "node server/index.mjs",
     "test": "node --test tests/*.test.mjs",
     "check": "node scripts/check-syntax.mjs",
-    "verify": "node scripts/check-syntax.mjs && node --test tests/*.test.mjs",
-    "e2e": "node tests/e2e/smoke.mjs"
+    "audit": "node scripts/content-audit.mjs",
+    "perf": "node scripts/perf-probe.mjs",
+    "verify": "node scripts/check-syntax.mjs && node scripts/content-audit.mjs && node --test tests/*.test.mjs",
+    "e2e": "node tests/e2e/smoke.mjs",
+    "sim": "node scripts/stage-sim.mjs"
   },
   "devDependencies": {
     "playwright-core": "1.49.1"

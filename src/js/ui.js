@@ -18,12 +18,31 @@ export function mount(html, handlers = {}) {
   bind(root, handlers);
 }
 
+// 事件委托:一个容器只挂一组监听,重绘时不用给每个按钮重新绑定。
+// 之前每渲染一次就给所有 [data-act] 元素逐个 addEventListener,题目和技能栏重绘频繁,白花不少时间。
+const DELEGATED_EVENTS = ['click', 'pointerdown', 'submit', 'change', 'input'];
+
 export function bind(root, handlers) {
-  root.querySelectorAll('[data-act]').forEach((el) => {
-    const name = el.dataset.act;
-    const evt = el.dataset.evt || 'click';
-    if (handlers[name]) el.addEventListener(evt, (e) => handlers[name](el, e));
-  });
+  if (!root) return;
+  const state = root.__acts || (root.__acts = { handlers: {}, bound: false });
+  // 每次重绘都换成最新的处理函数(闭包里是当前的题目、战斗状态)
+  state.handlers = handlers || {};
+  if (state.bound) return;
+  state.bound = true;
+  for (const evt of DELEGATED_EVENTS) {
+    root.addEventListener(evt, (e) => {
+      const target = e.target;
+      const el = target && target.closest ? target.closest('[data-act]') : null;
+      if (!el || !root.contains(el)) return;
+      if ((el.dataset.evt || 'click') !== evt) return;
+      const fn = state.handlers[el.dataset.act];
+      if (!fn) return;
+      // 内层容器已经处理过就不再往外层重复触发
+      if (e.__ppupHandled) return;
+      e.__ppupHandled = true;
+      fn(el, e);
+    });
+  }
 }
 
 export function toast(text, kind = '') {
