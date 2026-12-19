@@ -1,14 +1,7 @@
 // 数学参数化出题:按知识点和难度(1-5 星)生成题目,同一个种子总是生成同一道题。
 // 每道题带三级提示(方向、步骤、示范)和错误选项对应的错因,供导师有针对性地追问。
 import { makeRng, randInt, pick, shuffle, fmtNum } from '../util.js';
-
-const NAMES = ['小星', '红缨', '石磊', '苏叶', '小宇', '阿白'];
-const THINGS = [
-  ['颗星星', '颗'],
-  ['张卡片', '张'],
-  ['支彩笔', '支'],
-  ['本故事书', '本'],
-];
+import { NAMES, THINGS, CN, koujue, pad, dec } from './mathkit.js';
 
 // ---------- 二年级:100 以内加减法 ----------
 function g2AddSub(rng, d) {
@@ -131,14 +124,6 @@ function g2AddSub(rng, d) {
 }
 
 // ---------- 二年级:表内乘法(2-6 的乘法口诀) ----------
-const CN = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
-function koujue(a, b) {
-  const [x, y] = a <= b ? [a, b] : [b, a];
-  const p = x * y;
-  const pText = p < 10 ? `得${CN[p]}` : p === 10 ? '一十' : `${p >= 20 ? CN[Math.floor(p / 10)] : ''}十${p % 10 ? CN[p % 10] : ''}`;
-  return `${CN[x]}${CN[y]}${pText}`;
-}
-
 function g2Times(rng, d) {
   const a = randInt(rng, 2, 6);
   const b = randInt(rng, 2, d <= 1 ? 5 : 6);
@@ -252,11 +237,6 @@ function g2Length(rng, d) {
 
 // ---------- 五年级:小数乘法 ----------
 // 用整数计算后再按小数位数还原,避免浮点误差。
-function dec(rng, intMin, intMax, places) {
-  const p = 10 ** places;
-  return randInt(rng, intMin * p, intMax * p) / p;
-}
-
 function g5DecMul(rng, d) {
   if (d <= 1) {
     const a = dec(rng, 1, 9, 1);
@@ -378,7 +358,6 @@ function g5Equation(rng, d) {
 }
 
 // ---------- 二年级:认识时间(看钟面) ----------
-const pad = (n) => String(n).padStart(2, '0');
 function g2Time(rng, d) {
   const h = randInt(rng, 1, 12);
   const m = d <= 1 ? 0 : d === 2 ? pick(rng, [0, 30]) : d === 3 ? pick(rng, [15, 30, 45]) : randInt(rng, 1, 11) * 5;

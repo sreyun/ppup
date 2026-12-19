@@ -145,6 +145,80 @@ export function shapeFigure(kind, a, b, c) {
   return `<svg class="figure shape" viewBox="0 0 ${W} ${H}" role="img" aria-label="图形">${body}</svg>`;
 }
 
+// 题目配图:分数圆(把圆平均分成 d 份,涂色 n 份)
+export function fractionFigure(n, d) {
+  const parts = Math.max(1, Math.min(12, d));
+  const cx = 60;
+  const cy = 60;
+  const r = 50;
+  let body = '';
+  if (parts === 1) body = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${n >= 1 ? '#ffd43b' : '#fff'}" stroke="#334" stroke-width="2"/>`;
+  else
+    for (let i = 0; i < parts; i++) {
+      const a0 = (i / parts) * 2 * Math.PI - Math.PI / 2;
+      const a1 = ((i + 1) / parts) * 2 * Math.PI - Math.PI / 2;
+      const x0 = (cx + r * Math.cos(a0)).toFixed(1);
+      const y0 = (cy + r * Math.sin(a0)).toFixed(1);
+      const x1 = (cx + r * Math.cos(a1)).toFixed(1);
+      const y1 = (cy + r * Math.sin(a1)).toFixed(1);
+      const large = a1 - a0 > Math.PI ? 1 : 0;
+      body += `<path d="M${cx},${cy} L${x0},${y0} A${r},${r} 0 ${large} 1 ${x1},${y1} Z" fill="${i < n ? '#ffd43b' : '#fff'}" stroke="#334" stroke-width="2"/>`;
+    }
+  return `<svg class="figure fraction" viewBox="0 0 120 120" role="img" aria-label="把圆平均分成 ${parts} 份,涂色 ${n} 份">${body}</svg>`;
+}
+
+// 题目配图:数一数(每组一种图标若干个),如 [{ icon: '🍎', n: 3 }, { icon: '🍐', n: 2 }]
+export function itemsFigure(groups) {
+  const rows = (groups || [])
+    .map((g) => {
+      const n = Math.max(0, Math.min(30, Number(g.n) || 0));
+      const label = g.label ? `<span class="items-label">${g.label}</span>` : '';
+      return `<div class="items-row">${label}<span class="items-icons" aria-label="${n} 个">${Array.from({ length: n }, () => `<span>${g.icon}</span>`).join('')}</span></div>`;
+    })
+    .join('');
+  return `<div class="figure items" role="img">${rows}</div>`;
+}
+
+// 题目配图:一个角(度数 deg,0-180),标出角的弧线
+export function angleFigure(deg, label) {
+  const d = Math.max(5, Math.min(180, Number(deg) || 90));
+  const ox = 60;
+  const oy = 100;
+  const len = 90;
+  const a = (d * Math.PI) / 180;
+  const x2 = (ox + len * Math.cos(a)).toFixed(1);
+  const y2 = (oy - len * Math.sin(a)).toFixed(1);
+  const ar = 22;
+  const ax = (ox + ar * Math.cos(a)).toFixed(1);
+  const ay = (oy - ar * Math.sin(a)).toFixed(1);
+  const mark = d === 90 ? `<polyline points="${ox + 14},${oy} ${ox + 14},${oy - 14} ${ox},${oy - 14}" fill="none" stroke="#d9480f" stroke-width="2"/>` : `<path d="M${ox + ar},${oy} A${ar},${ar} 0 0 0 ${ax},${ay}" fill="none" stroke="#d9480f" stroke-width="2"/>`;
+  const text = label ? `<text x="${ox + 34}" y="${oy - 8}" font-size="13" fill="#1d2340">${label}</text>` : '';
+  return `<svg class="figure angle" viewBox="0 0 200 115" role="img" aria-label="角">
+    <line x1="${ox}" y1="${oy}" x2="${ox + len + 40}" y2="${oy}" stroke="#3b5bdb" stroke-width="3" stroke-linecap="round"/>
+    <line x1="${ox}" y1="${oy}" x2="${x2}" y2="${y2}" stroke="#3b5bdb" stroke-width="3" stroke-linecap="round"/>
+    ${mark}${text}<circle cx="${ox}" cy="${oy}" r="3" fill="#1d2340"/>
+  </svg>`;
+}
+
+// 题目配图:条形统计图,labels 与 values 一一对应
+export function barsFigure(labels, values, unit = '') {
+  const vals = (values || []).map((v) => Number(v) || 0);
+  const max = Math.max(1, ...vals);
+  const n = vals.length || 1;
+  const W = 240;
+  const H = 150;
+  const bw = Math.min(36, (W - 40) / n - 10);
+  const step = (W - 40) / n;
+  const bars = vals
+    .map((v, i) => {
+      const h = Math.round((v / max) * 100);
+      const x = 30 + i * step + (step - bw) / 2;
+      return `<rect x="${x.toFixed(1)}" y="${120 - h}" width="${bw.toFixed(1)}" height="${h}" rx="3" fill="#4c6ef5"/><text x="${(x + bw / 2).toFixed(1)}" y="${114 - h}" font-size="11" text-anchor="middle" fill="#1d2340">${v}${unit}</text><text x="${(x + bw / 2).toFixed(1)}" y="136" font-size="11" text-anchor="middle" fill="#1d2340">${labels[i] ?? ''}</text>`;
+    })
+    .join('');
+  return `<svg class="figure bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="条形统计图"><line x1="26" y1="120" x2="${W - 6}" y2="120" stroke="#334" stroke-width="1.5"/><line x1="26" y1="10" x2="26" y2="120" stroke="#334" stroke-width="1.5"/>${bars}</svg>`;
+}
+
 // 怪物:滑稽不恐怖,被击中后“变淡、被驱散”
 const MONSTER_COLORS = ['#8e7cc3', '#6fa8dc', '#93c47d', '#f6b26b', '#e06666', '#76a5af'];
 

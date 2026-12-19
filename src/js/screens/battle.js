@@ -2,7 +2,7 @@
 import { ctx, go, register, now, store, band } from '../ctx.js';
 import { mount, bind, esc, toast, closeModal, talk, compose, scriptLine, sleep, confirmBox, skinColor } from '../ui.js';
 import { icon } from '../icons.js';
-import { portrait, monsterSvg, regionScene, clockFace, shapeFigure } from '../art.js';
+import { portrait, monsterSvg, regionScene, clockFace, shapeFigure, fractionFigure, itemsFigure, angleFigure, barsFigure } from '../art.js';
 import { findStage, kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import { say, detectMood, rememberSession } from '../companion.js';
@@ -16,7 +16,7 @@ function start(stageId, reviewEntry) {
   const rng = makeRng(newSeed());
   const info = reviewEntry
     ? { region: { id: 'review', name: '逃跑名册', color: '#8a8270' }, stage: { id: 'review', name: '老对手回来了', kps: [reviewEntry.kp], monsters: ['逃跑的怪'] } }
-    : findStage(s.profile.grade, stageId);
+    : findStage(stageId);
   const { stage, region } = info;
   const isBoss = !!stage.boss;
   const monsters = reviewEntry
@@ -68,7 +68,7 @@ function start(stageId, reviewEntry) {
   for (const k of new Set(stage.kps)) ctx.battle.before[k] = E.getMastery(s, k).score;
   frame();
   const open = isBoss
-    ? say(s, 'tutor', 'boss_intro', { kp: kpName(s.profile.grade, weak[0] || stage.kps[0]) }, t)
+    ? say(s, 'tutor', 'boss_intro', { kp: kpName(weak[0] || stage.kps[0]) }, t)
     : reviewEntry
       ? say(s, 'tutor', 'review_intro', {}, t)
       : say(s, 'star', 'battle_start', {}, t);
@@ -278,6 +278,10 @@ function figureHtml(q) {
   if (!q.figure) return '';
   if (q.figure.type === 'clock') return `<div class="q-figure">${clockFace(q.figure.h, q.figure.m)}</div>`;
   if (q.figure.type === 'shape') return `<div class="q-figure">${shapeFigure(q.figure.kind, q.figure.a, q.figure.b, q.figure.c)}</div>`;
+  if (q.figure.type === 'fraction') return `<div class="q-figure">${fractionFigure(q.figure.n, q.figure.d)}</div>`;
+  if (q.figure.type === 'items') return `<div class="q-figure">${itemsFigure(q.figure.groups)}</div>`;
+  if (q.figure.type === 'angle') return `<div class="q-figure">${angleFigure(q.figure.deg, q.figure.label)}</div>`;
+  if (q.figure.type === 'bars') return `<div class="q-figure">${barsFigure(q.figure.labels, q.figure.values, q.figure.unit)}</div>`;
   return '';
 }
 
@@ -298,7 +302,7 @@ function renderQuestion() {
       ? `<div class="options ${q.options.some((o) => o.length > 12) ? 'long' : ''}">${q.options.map((o, i) => `<button class="opt" data-act="opt" data-i="${i}"><span class="opt-key">${'ABCD'[i]}</span><span class="opt-text">${esc(o)}</span></button>`).join('')}</div>`
       : `<div class="answer-line"><span class="muted">我的答案</span><div class="display" id="disp" aria-live="polite"></div></div>
          <div class="keypad">${['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '.', '⌫'].map((k) => `<button class="key" data-act="key" data-k="${k}">${k}</button>`).join('')}<button class="btn primary key-ok" data-act="ok">确定</button></div>`;
-  el.innerHTML = `<div class="q-meta"><span class="kp">${esc(kpName(ctx.save.profile.grade, q.kp))}</span><span class="diff" aria-label="难度 ${q.difficulty} 星">${diff}</span>${tags}
+  el.innerHTML = `<div class="q-meta"><span class="kp">${esc(kpName(q.kp))}</span><span class="diff" aria-label="难度 ${q.difficulty} 星">${diff}</span>${tags}
       <button class="icon-btn sm" data-act="read" aria-label="读题">${icon('speaker', { size: 18 })}</button></div>
     ${q.passage ? `<div class="passage">${esc(q.passage)}</div>` : ''}
     <div class="q-main">${figureHtml(q)}<div class="stem">${esc(q.stem)}</div></div>
@@ -688,7 +692,7 @@ function finish(cleared, retreated = false) {
   res.tickets += s.wallet.tickets - before;
   res.mastery = Object.keys(b.before).map((k) => {
     const after = E.getMastery(s, k).score;
-    return { name: kpName(s.profile.grade, k), before: b.before[k], after, label: E.MASTERY_LABEL[E.masteryState(after)] };
+    return { name: kpName(k), before: b.before[k], after, label: E.MASTERY_LABEL[E.masteryState(after)] };
   });
   res.fled = b.fled;
   rememberSession(

@@ -1,14 +1,43 @@
 // 题库与章节的完整性检查:每道题都要能作答、提示给满三级、章节引用的知识点都存在。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GRADES, SUPPORTED_GRADES, isGenerated } from '../src/js/content/index.js';
+import { COURSES, COURSE_KEYS, isGenerated, findStage, kpInfo, termsOf, SUPPORTED_GRADES } from '../src/js/content/index.js';
 import { generateQuestion, GENERATORS } from '../src/js/content/mathgen.js';
 
-for (const g of SUPPORTED_GRADES) {
-  const c = GRADES[g];
+test('全部课程:题目、知识点、关卡编号在全局唯一', () => {
+  const q = new Set();
+  const k = new Set();
+  const s = new Set();
+  for (const key of COURSE_KEYS) {
+    const c = COURSES[key];
+    for (const x of c.QUESTIONS) {
+      assert.ok(!q.has(x.id), `重复题目编号 ${x.id}`);
+      q.add(x.id);
+    }
+    for (const x of c.KNOWLEDGE_POINTS) {
+      assert.ok(!k.has(x.id), `重复知识点 ${x.id}`);
+      k.add(x.id);
+      assert.ok(x.id.startsWith(`${key}.`), `${x.id} 应以 ${key}. 开头`);
+      assert.equal(kpInfo(x.id).course, key);
+    }
+    for (const r of c.REGIONS) {
+      assert.ok(['math', 'chn', 'eng', 'poem'].includes(r.id), `${key} 的区域 ${r.id}`);
+      for (const st of r.stages) {
+        assert.ok(!s.has(st.id), `重复关卡 ${st.id}`);
+        s.add(st.id);
+        assert.equal(findStage(st.id).stage, st);
+      }
+    }
+  }
+  for (const g of SUPPORTED_GRADES) assert.ok(termsOf(g).includes('上'), `${g} 年级缺少上学期`);
+});
+
+for (const key of COURSE_KEYS) {
+  const c = COURSES[key];
+  const label = `${c.label}${c.termLabel}`;
   const kpIds = new Set(c.KNOWLEDGE_POINTS.map((k) => k.id));
 
-  test(`${c.label}:题目编号唯一,知识点存在`, () => {
+  test(`${label}:题目编号唯一,知识点存在`, () => {
     const ids = new Set();
     for (const q of c.QUESTIONS) {
       assert.ok(!ids.has(q.id), `重复编号 ${q.id}`);
@@ -17,7 +46,7 @@ for (const g of SUPPORTED_GRADES) {
     }
   });
 
-  test(`${c.label}:手写选择题有四个不重复选项、答案下标有效、三级提示`, () => {
+  test(`${label}:手写选择题有四个不重复选项、答案下标有效、三级提示`, () => {
     for (const q of c.QUESTIONS) {
       assert.equal(q.type, 'choice', q.id);
       assert.equal(q.options.length, 4, `${q.id} 选项数`);
@@ -29,7 +58,7 @@ for (const g of SUPPORTED_GRADES) {
     }
   });
 
-  test(`${c.label}:每个手写知识点至少 6 道题`, () => {
+  test(`${label}:每个手写知识点至少 6 道题`, () => {
     for (const k of c.KNOWLEDGE_POINTS) {
       if (isGenerated(k.id)) continue;
       const n = c.QUESTIONS.filter((q) => q.kp === k.id).length;
@@ -37,7 +66,7 @@ for (const g of SUPPORTED_GRADES) {
     }
   });
 
-  test(`${c.label}:章节关卡引用的知识点都有题可出`, () => {
+  test(`${label}:章节关卡引用的知识点都有题可出`, () => {
     for (const r of c.REGIONS) {
       assert.ok(r.stages.length >= 3, `${r.id} 关卡数`);
       assert.ok(r.stages.some((s) => s.boss), `${r.id} 缺少 Boss 关`);

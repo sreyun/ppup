@@ -171,7 +171,7 @@ export function openingLine(save, now) {
   const weak = weakestKps(save, 1)[0];
   if (weak) options.push({ kp: weak.name });
   if (mem.favorite) options.push({ fav: mem.favorite });
-  const due = dueWrongs(save, now, save.profile.grade).length;
+  const due = dueWrongs(save, now, true).length;
   if (due) options.push({ n: due });
   if (!options.length) return say(save, 'tutor', 'greet_plain', {}, now);
   const v = pick(Math.random, options);
@@ -259,5 +259,5 @@ export function detectMood(run) {
 }
 
 export function kpLabel(save, kp) {
-  return kpName(save.profile.grade, kp);
+  return kpName(kp);
 }

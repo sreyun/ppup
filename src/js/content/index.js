@@ -1,34 +1,109 @@
-// 按年级汇总内容
+// 按“课程”(年级 + 学期)汇总内容。课程键:g2 = 二年级上学期,g2b = 二年级下学期。
+// 知识点、关卡、题目编号在全部课程里唯一,所以按编号查找时不需要知道是哪个课程。
 import * as g2 from './g2.js';
 import * as g5 from './g5.js';
 import { GENERATORS } from './mathgen.js';
 
-export const GRADES = {
-  2: { grade: 2, label: '二年级', band: 'low', ...g2 },
-  5: { grade: 5, label: '五年级', band: 'high', ...g5 },
+const CN_GRADE = { 1: '一年级', 2: '二年级', 3: '三年级', 4: '四年级', 5: '五年级' };
+
+function course(key, grade, term, mod) {
+  return {
+    key,
+    grade,
+    term,
+    label: CN_GRADE[grade],
+    termLabel: term === '下' ? '下学期' : '上学期',
+    fullLabel: `${CN_GRADE[grade]}${term === '下' ? '下' : '上'}`,
+    band: grade <= 2 ? 'low' : 'high',
+    ...mod,
+  };
+}
+
+export const COURSES = {
+  g2: course('g2', 2, '上', g2),
+  g5: course('g5', 5, '上', g5),
 };
 
-export const SUPPORTED_GRADES = [2, 5];
+// 按年级、学期排好的课程键
+export const COURSE_KEYS = Object.keys(COURSES).sort((a, b) => COURSES[a].grade - COURSES[b].grade || COURSES[a].term.localeCompare(COURSES[b].term));
 
-export function gradeContent(grade) {
-  const c = GRADES[grade];
-  if (!c) throw new Error(`暂不支持该年级:${grade}`);
+// 开放的年级(去重、升序)
+export const SUPPORTED_GRADES = [...new Set(COURSE_KEYS.map((k) => COURSES[k].grade))];
+
+export function courseKey(grade, term = '上') {
+  return term === '下' ? `g${grade}b` : `g${grade}`;
+}
+
+export function hasCourse(grade, term = '上') {
+  return courseKey(grade, term) in COURSES;
+}
+
+// 某个年级开放的学期
+export function termsOf(grade) {
+  return ['上', '下'].filter((t) => hasCourse(grade, t));
+}
+
+// 上海小学:9 月到次年 1 月是上学期,2 月到 8 月是下学期
+export function termByDate(date = new Date()) {
+  const m = date.getMonth() + 1;
+  return m >= 2 && m <= 8 ? '下' : '上';
+}
+
+export function gradeContent(grade, term = '上') {
+  const c = COURSES[courseKey(grade, term)];
+  if (!c) throw new Error(`暂不支持该年级:${grade}${term}`);
   return c;
+}
+
+// 存档对应的课程;学期缺失或该学期还没开放时退回上学期
+export function courseOf(save) {
+  const p = save.profile || save;
+  const term = p.term === '下' && hasCourse(p.grade, '下') ? '下' : '上';
+  return gradeContent(p.grade, term);
+}
+
+// ---------- 全局索引 ----------
+const KP_INDEX = {};
+const STAGE_INDEX = {};
+const QUESTION_INDEX = {};
+const KP_QUESTIONS = {};
+for (const key of COURSE_KEYS) {
+  const c = COURSES[key];
+  for (const k of c.KNOWLEDGE_POINTS) KP_INDEX[k.id] = { ...k, course: key };
+  for (const r of c.REGIONS) r.stages.forEach((s, index) => (STAGE_INDEX[s.id] = { region: r, stage: s, index, course: key }));
+  for (const q of c.QUESTIONS) {
+    QUESTION_INDEX[q.id] = q;
+    (KP_QUESTIONS[q.kp] ||= []).push(q);
+  }
+}
+
+// 某个知识点的全部手写题
+export function questionsOf(kp) {
+  return KP_QUESTIONS[kp] || [];
+}
+
+// 知识点所属年级(生成题据此决定用选择题还是数字键盘)
+export function gradeOfKp(kp) {
+  return Number(String(kp).slice(1, 2)) || 0;
 }
 
 export function isGenerated(kp) {
   return kp in GENERATORS;
 }
 
-export function kpName(grade, kp) {
-  const found = gradeContent(grade).KNOWLEDGE_POINTS.find((k) => k.id === kp);
+export function kpInfo(kp) {
+  return KP_INDEX[kp] || null;
+}
+
+export function kpName(kp) {
+  const found = KP_INDEX[kp];
   return found ? found.name : kp;
 }
 
-export function findStage(grade, stageId) {
-  for (const r of gradeContent(grade).REGIONS) {
-    const idx = r.stages.findIndex((s) => s.id === stageId);
-    if (idx >= 0) return { region: r, stage: r.stages[idx], index: idx };
-  }
-  return null;
+export function findStage(stageId) {
+  return STAGE_INDEX[stageId] || null;
+}
+
+export function findQuestion(id) {
+  return QUESTION_INDEX[id] || null;
 }

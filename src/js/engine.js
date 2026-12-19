@@ -1,7 +1,7 @@
 // 学习与战斗引擎:掌握度、选题、调难、伤害、奖励、错题回访、商城。
 // 全部是对存档对象的纯逻辑操作,不碰界面和浏览器接口,可在 Node 中单元测试。
 // 数值来自策划案,标注“建议值”的待上线后按数据校准。
-import { gradeContent, isGenerated } from './content/index.js';
+import { courseOf, isGenerated, findQuestion, questionsOf, gradeOfKp } from './content/index.js';
 import { generateQuestion } from './content/mathgen.js';
 import { randInt, shuffle, clamp, dayKey, DAY, HOUR, newSeed } from './util.js';
 
@@ -36,13 +36,13 @@ export const CLASSES = {
 };
 
 // ---------------- 存档 ----------------
-export function createSave({ grade, nickname, classId, favorite, pinHash, now }) {
+export function createSave({ grade, term = '上', nickname, classId, favorite, pinHash, now }) {
   return {
     version: SAVE_VERSION,
     createdAt: now,
     parent: { pinHash, consentAt: now },
     settings: { sessionMinutes: grade <= 2 ? 15 : 25, dailyMinutes: grade <= 2 ? 30 : 45, windowStart: 7, windowEnd: 21, voice: true, voiceChat: true, demoDue: false },
-    profile: { nickname, grade, term: '上', classId },
+    profile: { nickname, grade, term, classId },
     hero: { level: 1, exp: 0 },
     wallet: { gold: 0, tickets: 0 },
     ledger: [],
@@ -131,18 +131,19 @@ export function isWrongDue(entry, save, now) {
   return save.settings.demoDue || entry.due <= now;
 }
 
-export function dueWrongs(save, now, grade) {
+// onlyCurrent 为真时只看当前课程(年级 + 学期)的错题
+export function dueWrongs(save, now, onlyCurrent) {
+  const kps = onlyCurrent ? new Set(courseOf(save).KNOWLEDGE_POINTS.map((k) => k.id)) : null;
   return Object.values(save.wrongBook)
-    .filter((w) => isWrongDue(w, save, now) && (!grade || w.kp.startsWith(`g${grade}.`)))
+    .filter((w) => isWrongDue(w, save, now) && (!kps || kps.has(w.kp)))
     .sort((a, b) => a.due - b.due);
 }
 
 // 一关的题目计划:60% 本关新知识点,25% “练习中”的旧知识点,15% 到期的错题回访。
 export function buildPlan(save, stage, rng, now, length) {
-  const grade = save.profile.grade;
-  const kps = gradeContent(grade).KNOWLEDGE_POINTS.map((k) => k.id);
+  const kps = courseOf(save).KNOWLEDGE_POINTS.map((k) => k.id);
   const practicing = kps.filter((k) => !stage.kps.includes(k) && save.mastery[k] && masteryState(save.mastery[k].score) === 'practicing');
-  const wrongs = dueWrongs(save, now, grade);
+  const wrongs = dueWrongs(save, now, true);
   const nReview = practicing.length ? Math.round(length * 0.25) : 0;
   const nWrong = Math.min(wrongs.length, Math.round(length * 0.15));
   const nNew = length - nReview - nWrong;
@@ -171,7 +172,7 @@ export function prepareQuestion(q, rng) {
 
 // 从题库里取一道题:同知识点、难度最接近,避开本关已出和 24 小时内答过的题。
 export function pickQuestion(save, kp, difficulty, usedIds, rng, now, avoidId) {
-  const grade = save.profile.grade;
+  const grade = gradeOfKp(kp) || save.profile.grade;
   if (isGenerated(kp)) {
     for (let i = 0; i < 20; i++) {
       const seed = newSeedFrom(rng);
@@ -180,7 +181,9 @@ export function pickQuestion(save, kp, difficulty, usedIds, rng, now, avoidId) {
     }
     return generateQuestion(kp, difficulty, newSeedFrom(rng), grade);
   }
-  const pool = gradeContent(grade).QUESTIONS.filter((x) => x.kp === kp && x.id !== avoidId);
+  const all = questionsOf(kp);
+  const pool = all.filter((x) => x.id !== avoidId).length ? all.filter((x) => x.id !== avoidId) : all;
+  if (!pool.length) throw new Error(`知识点没有题目:${kp}`);
   const fresh = pool.filter((x) => !usedIds.has(x.id) && !(save.answered[x.id] && now - save.answered[x.id] < 24 * HOUR));
   const notUsed = pool.filter((x) => !usedIds.has(x.id));
   const cand = fresh.length ? fresh : notUsed.length ? notUsed : pool;
@@ -198,9 +201,9 @@ function newSeedFrom(rng) {
 export function questionById(save, id, rng) {
   if (id.startsWith('gen:')) {
     const [, kp, d, seed] = id.split(':');
-    return generateQuestion(kp, Number(d), Number(seed), save.profile.grade);
+    return generateQuestion(kp, Number(d), Number(seed), gradeOfKp(kp) || save.profile.grade);
   }
-  const found = gradeContent(save.profile.grade).QUESTIONS.find((x) => x.id === id);
+  const found = findQuestion(id);
   return found ? prepareQuestion(found, rng) : null;
 }
 
@@ -285,7 +288,7 @@ export const CHOOSABLE_GOALS = [
 
 function makeGoals(save, now) {
   const goals = [{ id: 'stages2', text: '通关 2 个关卡', stat: 'stagesCleared', target: 2 }];
-  if (dueWrongs(save, now, save.profile.grade).length) goals.push({ id: 'defeat1', text: '赶走 1 只逃跑的怪', stat: 'defeated', target: 1 });
+  if (dueWrongs(save, now, true).length) goals.push({ id: 'defeat1', text: '赶走 1 只逃跑的怪', stat: 'defeated', target: 1 });
   else goals.push({ id: 'correct10', text: '答对 10 道题', stat: 'correct', target: 10 });
   return goals;
 }
@@ -531,8 +534,7 @@ export function regionProgress(save, region) {
 
 // ---------------- 统计(家长端) ----------------
 export function masteryReport(save) {
-  const grade = save.profile.grade;
-  return gradeContent(grade).KNOWLEDGE_POINTS.map((k) => {
+  return courseOf(save).KNOWLEDGE_POINTS.map((k) => {
     const m = getMastery(save, k.id);
     const st = m.solid ? 'solid' : masteryState(m.score);
     return { ...k, score: m.score, state: st, label: MASTERY_LABEL[st], last: m.last };

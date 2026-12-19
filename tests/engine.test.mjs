@@ -64,7 +64,7 @@ test('选题配比:有旧知识点和到期错题时,约 60/25/15', () => {
   const fake = { id: 'g2w01', kp: 'g2.chn.words', difficulty: 1, stem: 'x' };
   E.addWrong(s, fake, '', T0 - 2 * DAY);
   E.addWrong(s, { ...fake, id: 'g2w02' }, '', T0 - 2 * DAY);
-  const { stage } = findStage(2, 'g2-math-1');
+  const { stage } = findStage('g2-math-1');
   const plan = E.buildPlan(s, stage, makeRng(1), T0, 20);
   const count = (src) => plan.filter((p) => p.source === src).length;
   assert.equal(plan.length, 20);
@@ -77,7 +77,7 @@ test('选题配比:有旧知识点和到期错题时,约 60/25/15', () => {
 
 test('选题配比:新玩家只出本关内容', () => {
   const s = fresh();
-  const { stage } = findStage(2, 'g2-chn-1');
+  const { stage } = findStage('g2-chn-1');
   const plan = E.buildPlan(s, stage, makeRng(2), T0, 10);
   assert.ok(plan.every((p) => p.source === 'new' && p.kp === 'g2.chn.pinyin'));
 });
@@ -171,22 +171,22 @@ test('错题回访:第 1/3/7/14 天,连续两次答对才永久击败,答错重�
   const q = { id: 'g2c01', kp: 'g2.chn.pinyin', difficulty: 1, stem: 'x' };
   const w = E.addWrong(s, q, '原因', T0);
   assert.equal(w.due, T0 + DAY);
-  assert.equal(E.dueWrongs(s, T0, 2).length, 0);
-  assert.equal(E.dueWrongs(s, T0 + DAY, 2).length, 1);
+  assert.equal(E.dueWrongs(s, T0, true).length, 0);
+  assert.equal(E.dueWrongs(s, T0 + DAY, true).length, 1);
   assert.equal(E.reviewWrong(s, 'g2c01', true, T0 + DAY), 'progress');
   assert.equal(s.wrongBook.g2c01.due, T0 + DAY + 3 * DAY);
   assert.equal(E.reviewWrong(s, 'g2c01', false, T0 + 4 * DAY), 'reset');
   assert.equal(s.wrongBook.g2c01.streak, 0);
   assert.equal(E.reviewWrong(s, 'g2c01', true, T0 + 5 * DAY), 'progress');
   assert.equal(E.reviewWrong(s, 'g2c01', true, T0 + 8 * DAY), 'defeated');
-  assert.equal(E.dueWrongs(s, T0 + 100 * DAY, 2).length, 0);
+  assert.equal(E.dueWrongs(s, T0 + 100 * DAY, true).length, 0);
 });
 
 test('错题回访:演示模式下立即到期;变式题不是原题', () => {
   const s = fresh();
   E.addWrong(s, { id: 'g2c01', kp: 'g2.chn.pinyin', difficulty: 1, stem: 'x' }, '', T0);
   s.settings.demoDue = true;
-  assert.equal(E.dueWrongs(s, T0, 2).length, 1);
+  assert.equal(E.dueWrongs(s, T0, true).length, 1);
   for (let i = 0; i < 20; i++) assert.notEqual(E.variantFor(s, s.wrongBook.g2c01, makeRng(i + 1), T0).id, 'g2c01');
 });
 
@@ -235,7 +235,7 @@ test('学习记录:连续天数、按天统计、最近 7 天', () => {
 
 test('区域进度:星数、通关数、平均掌握度', () => {
   const s = fresh();
-  const { region } = findStage(2, 'g2-math-1');
+  const { region } = findStage('g2-math-1');
   s.stages['g2-math-1'] = { stars: 3, clears: 1 };
   s.stages['g2-math-2'] = { stars: 1, clears: 1 };
   const p = E.regionProgress(s, region);

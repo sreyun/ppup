@@ -26,6 +26,22 @@ spec:
               script: |
                 set -eu
                 node --test --test-reporter=spec tests/*.test.mjs
+        - name: browser
+          type: build
+          runner:
+            prefer: 000001a260206d60d5f1937641c9
+            prefer_wait: 15
+          image: swr.cn-east-3.myhuaweicloud.com/sreyun/site-ci:1
+          registries:
+            - 000001a25156169bf9a921c2c88a
+          timeout_min: 20
+          steps:
+            - name: 浏览器走查
+              script: |
+                sh scripts/e2e.sh
+          artifacts:
+            - name: e2e-shots
+              path: e2e-shots
     - name: 镜像
       jobs:
         - name: image

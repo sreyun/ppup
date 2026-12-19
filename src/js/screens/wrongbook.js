@@ -2,26 +2,26 @@
 import { ctx, go, register, now } from '../ctx.js';
 import { mount, esc, appBar, appBarHandlers } from '../ui.js';
 import { icon } from '../icons.js';
-import { gradeContent, kpName } from '../content/index.js';
+import { courseOf, kpInfo, kpName } from '../content/index.js';
 import * as E from '../engine.js';
 
 const SUBJECTS = { all: '全部', math: '数学', chn: '语文', eng: '英语', poem: '古诗词' };
 
-function subjectOf(grade, kp) {
-  const k = gradeContent(grade).KNOWLEDGE_POINTS.find((x) => x.id === kp);
+function subjectOf(kp) {
+  const k = kpInfo(kp);
   return k ? k.subject : 'other';
 }
 
 function render() {
   const s = ctx.save;
   const t = now();
-  const g = s.profile.grade;
-  const all = Object.values(s.wrongBook).filter((w) => w.kp.startsWith(`g${g}.`));
+  const kps = new Set(courseOf(s).KNOWLEDGE_POINTS.map((k) => k.id));
+  const all = Object.values(s.wrongBook).filter((w) => kps.has(w.kp));
   const active = all.filter((w) => !w.defeatedAt);
   const dueN = active.filter((w) => E.isWrongDue(w, s, t)).length;
   const defeated = all.length - active.length;
   const f = ctx.wbFilter;
-  const list = active.filter((w) => f === 'all' || subjectOf(g, w.kp) === f).sort((a, b) => Number(E.isWrongDue(b, s, t)) - Number(E.isWrongDue(a, s, t)) || a.due - b.due);
+  const list = active.filter((w) => f === 'all' || subjectOf(w.kp) === f).sort((a, b) => Number(E.isWrongDue(b, s, t)) - Number(E.isWrongDue(a, s, t)) || a.due - b.due);
   const steps = (w) =>
     E.REVIEW_DAYS.map((d, i) => `<li class="${i < w.step || (i === w.step && w.streak) ? 'done' : i === w.step ? 'cur' : ''}"><span></span>第${d}天</li>`).join('');
   const cards = list
@@ -30,7 +30,7 @@ function render() {
       const when = due ? '<span class="tag hot">现在可以回访</span>' : `<span class="tag">${Math.max(1, Math.ceil((w.due - t) / 86400000))} 天后回来</span>`;
       return `<article class="wb-card">
         <div class="wb-main">
-          <div class="wb-top"><span class="kp">${esc(kpName(g, w.kp))}</span>${when}${w.times > 1 ? `<span class="tag">第 ${w.times} 次逃跑</span>` : ''}</div>
+          <div class="wb-top"><span class="kp">${esc(kpName(w.kp))}</span>${when}${w.times > 1 ? `<span class="tag">第 ${w.times} 次逃跑</span>` : ''}</div>
           <div class="wb-stem">${esc(w.stem)}</div>
           ${w.cause ? `<div class="wb-cause">${icon('help', { size: 14 })}当时可能是:${esc(w.cause)}</div>` : ''}
           <ol class="wb-steps" aria-label="回访进度">${steps(w)}</ol>

@@ -3,7 +3,7 @@ import { ctx, go, register, now, store } from '../ctx.js';
 import { mount, esc, toast, talk } from '../ui.js';
 import { icon } from '../icons.js';
 import { portrait } from '../art.js';
-import { gradeContent, SUPPORTED_GRADES } from '../content/index.js';
+import { SUPPORTED_GRADES, termsOf, termByDate, gradeContent } from '../content/index.js';
 import * as E from '../engine.js';
 import { say } from '../companion.js';
 import { hashPin } from '../state.js';
@@ -66,15 +66,24 @@ function render() {
       },
     );
   } else if (s === 1) {
+    const suggested = termByDate(new Date(now()));
     const tiles = SUPPORTED_GRADES.map((g) => {
-      const c = gradeContent(g);
+      const terms = termsOf(g);
+      const c = gradeContent(g, terms.includes(suggested) ? suggested : terms[0]);
       const subjects = c.REGIONS.map((r) => r.subject).join(' · ');
-      const kps = c.KNOWLEDGE_POINTS.length;
-      return `<button class="grade-tile" data-act="grade" data-g="${g}"><span class="grade-num">${g}</span><b>${c.label} · 上学期</b><span class="muted">${subjects}</span><span class="small muted">${kps} 个知识点 · ${c.REGIONS.reduce((a, r) => a + r.stages.length, 0)} 个关卡</span></button>`;
+      const total = terms.map((t) => gradeContent(g, t)).reduce((a, x) => a + x.REGIONS.reduce((b, r) => b + r.stages.length, 0), 0);
+      const kps = terms.map((t) => gradeContent(g, t)).reduce((a, x) => a + x.KNOWLEDGE_POINTS.length, 0);
+      // 两个学期都开放时,按当前日期推荐的学期排在前面
+      const ordered = terms.slice().sort((a, b) => Number(b === suggested) - Number(a === suggested));
+      const btns = ordered
+        .map((t) => `<button class="btn ${t === ordered[0] ? 'primary' : 'secondary'} sm" data-act="grade" data-g="${g}" data-t="${t}">${t}学期${t === suggested && terms.length > 1 ? '(推荐)' : ''}</button>`)
+        .join('');
+      return `<div class="grade-tile"><span class="grade-num">${g}</span><b>${c.label}</b><span class="muted">${subjects}</span><span class="small muted">${kps} 个知识点 · ${total} 个关卡</span><span class="term-btns">${btns}</span></div>`;
     }).join('');
-    mount(shell(1, `<div class="card form-card"><h1>孩子在读几年级?</h1><p class="lead">体验版先开放二年级和五年级。题目按年级的教材单元组织,之后切换年级需要家长密码。</p><div class="grade-grid">${tiles}</div></div>`), {
+    mount(shell(1, `<div class="card form-card"><h1>孩子在读几年级?</h1><p class="lead">题目按年级和学期的教材单元组织,之后切换年级或学期需要家长密码。</p><div class="grade-grid">${tiles}</div></div>`), {
       grade: (el) => {
         ob.grade = Number(el.dataset.g);
+        ob.term = el.dataset.t || '上';
         ob.step = 2;
         render();
       },
@@ -174,7 +183,7 @@ function render() {
     mount(shell(5, `<div class="card form-card wide"><h1>选择你的职业</h1><p class="lead">职业只改变“怎么赢”,三种职业一样强,每天可以免费换一次。</p><div class="class-grid">${cards}</div></div>`), {
       cls: (el) => {
         const t = now();
-        ctx.save = E.createSave({ grade: ob.grade, nickname: ob.adj + ob.noun, classId: el.dataset.c, favorite: ob.favorite, pinHash: ob.pinHash, now: t });
+        ctx.save = E.createSave({ grade: ob.grade, term: ob.term || '上', nickname: ob.adj + ob.noun, classId: el.dataset.c, favorite: ob.favorite, pinHash: ob.pinHash, now: t });
         E.ensureDaily(ctx.save, t);
         store();
         go('hub', true);

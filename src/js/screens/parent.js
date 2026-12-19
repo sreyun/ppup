@@ -2,7 +2,7 @@
 import { ctx, go, register, now, store } from '../ctx.js';
 import { mount, esc, toast, modal, closeModal, confirmBox, bar } from '../ui.js';
 import { icon } from '../icons.js';
-import { gradeContent, SUPPORTED_GRADES } from '../content/index.js';
+import { COURSES, COURSE_KEYS, courseOf } from '../content/index.js';
 import * as E from '../engine.js';
 import { CHARACTERS } from '../companion.js';
 import { hashPin, wipeSave } from '../state.js';
@@ -166,9 +166,13 @@ function memoryTab() {
 
 function dataTab() {
   const s = ctx.save;
-  return `<section class="panel form"><div class="panel-head"><h3>年级</h3></div>
-      <p>当前:<b>${gradeContent(s.profile.grade).label}</b>。切换后各年级的掌握度和关卡进度分别保留。</p>
-      <div class="btns">${SUPPORTED_GRADES.map((g) => `<button class="btn secondary" data-act="grade" data-g="${g}" ${g === s.profile.grade ? 'disabled' : ''}>切换到${gradeContent(g).label}</button>`).join('')}</div>
+  const cur = courseOf(s);
+  return `<section class="panel form"><div class="panel-head"><h3>年级与学期</h3></div>
+      <p>当前:<b>${cur.label}${cur.termLabel}</b>。切换后各年级、各学期的掌握度和关卡进度分别保留。</p>
+      <div class="btns wrap">${COURSE_KEYS.map((k) => {
+        const c = COURSES[k];
+        return `<button class="btn secondary" data-act="grade" data-g="${c.grade}" data-t="${c.term}" ${k === cur.key ? 'disabled' : ''}>${c.label}${c.termLabel}</button>`;
+      }).join('')}</div>
     </section>
     <section class="panel form"><div class="panel-head"><h3>数据</h3></div>
       <p class="small muted">体验版的全部数据只保存在这台设备的浏览器里。</p>
@@ -183,7 +187,7 @@ function render() {
   const tab = ctx.parentTab;
   mount(
     `<div class="parent">
-      <header class="parent-bar"><div class="parent-in"><div class="logo">${icon('user', { size: 20 })}<b>家长端</b><span class="muted small">${esc(s.profile.nickname)} · ${gradeContent(s.profile.grade).label}</span></div><button class="btn secondary" data-act="back">${icon('back', { size: 16 })}返回孩子界面</button></div></header>
+      <header class="parent-bar"><div class="parent-in"><div class="logo">${icon('user', { size: 20 })}<b>家长端</b><span class="muted small">${esc(s.profile.nickname)} · ${courseOf(s).fullLabel}</span></div><button class="btn secondary" data-act="back">${icon('back', { size: 16 })}返回孩子界面</button></div></header>
       <div class="parent-layout">
         <nav class="side-nav" aria-label="家长端菜单">${TABS.map(([k, v, ic]) => `<button class="side-item ${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}">${icon(ic, { size: 18 })}${v}</button>`).join('')}</nav>
         <main class="parent-main"><h1>${TABS.find((x) => x[0] === tab)[1]}</h1>${BODIES[tab]()}</main>
@@ -275,11 +279,12 @@ function render() {
       },
       grade: (el) => {
         s.profile.grade = Number(el.dataset.g);
+        s.profile.term = el.dataset.t || '上';
         s.daily = null;
         E.ensureDaily(s, now());
         ctx.hubRegion = null;
         store();
-        toast(`已切换到${gradeContent(s.profile.grade).label}`, 'ok');
+        toast(`已切换到${courseOf(s).label}${courseOf(s).termLabel}`, 'ok');
         render();
       },
       wipe: async () => {

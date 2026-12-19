@@ -5,7 +5,7 @@ import { portrait } from './art.js';
 import { say, logDialogue, CHARACTERS } from './companion.js';
 import { speak, setVoiceEnabled } from './voice.js';
 import * as E from './engine.js';
-import { gradeContent } from './content/index.js';
+import { courseOf } from './content/index.js';
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -124,7 +124,7 @@ export function appBar(active) {
   const h = s.hero;
   const pct = Math.round((h.exp / E.expToNext(h.level)) * 100);
   const cls = E.CLASSES[s.profile.classId];
-  const due = E.dueWrongs(s, now(), s.profile.grade).length;
+  const due = E.dueWrongs(s, now(), true).length;
   const nav = NAV.filter(([k]) => k !== 'chat' || s.settings.voiceChat)
     .map(
       ([k, label, ic]) =>
@@ -137,7 +137,7 @@ export function appBar(active) {
         <div class="avatar" data-face="${s.profile.classId}">${portrait(s.profile.classId, 'happy', { skinColor: skinColor() })}</div>
         <div class="who">
           <b>${esc(s.profile.nickname)}</b>
-          <span class="muted small">${gradeContent(s.profile.grade).label} · ${cls.name} · Lv.${h.level}</span>
+          <span class="muted small">${courseOf(s).fullLabel} · ${cls.name} · Lv.${h.level}</span>
           <span class="xp" title="经验 ${h.exp}/${E.expToNext(h.level)}"><i style="width:${pct}%"></i></span>
         </div>
       </div>

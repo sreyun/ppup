@@ -3,7 +3,7 @@ import { ctx, go, register, now, store, band } from '../ctx.js';
 import { mount, esc, talk, appBar, appBarHandlers, stars, bar } from '../ui.js';
 import { icon, REGION_ICON } from '../icons.js';
 import { portrait, ring } from '../art.js';
-import { gradeContent } from '../content/index.js';
+import { courseOf, kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import { openingLine } from '../companion.js';
 
@@ -82,7 +82,7 @@ function stagePath(region) {
       const rec = s.stages[st.id];
       const open = stageUnlocked(region, i);
       const done = rec && rec.stars > 0;
-      const kpNames = [...new Set(st.kps)].map((k) => gradeContent(s.profile.grade).KNOWLEDGE_POINTS.find((x) => x.id === k)).filter(Boolean).map((k) => k.name).join('、');
+      const kpNames = [...new Set(st.kps)].map((k) => kpName(k)).join('、');
       const status = !open ? `${icon('lock', { size: 14 })}完成上一关后解锁` : done ? stars(rec.stars) : i === next ? '<span class="tag accent">推荐下一关</span>' : '<span class="tag">可挑战</span>';
       return `<li class="node ${st.boss ? 'boss' : ''} ${open ? '' : 'locked'} ${done ? 'done' : ''} ${i === next ? 'next' : ''}">
         <span class="node-dot">${st.boss ? icon('crown', { size: 18 }) : done ? icon('check', { size: 16 }) : i + 1}</span>
@@ -104,11 +104,11 @@ function render(first = false) {
   E.ensureDaily(s, t);
   if (!inWindow(t)) return go('closing', 'window');
   if (ctx.session.timeUp) return go('closing', 'time');
-  const content = gradeContent(s.profile.grade);
+  const content = courseOf(s);
   const region = content.REGIONS.find((r) => r.id === ctx.hubRegion) || content.REGIONS[0];
   ctx.hubRegion = region.id;
   const p = E.regionProgress(s, region);
-  const due = E.dueWrongs(s, t, s.profile.grade).length;
+  const due = E.dueWrongs(s, t, true).length;
   mount(
     `${appBar('hub')}
     <main class="page hub">
