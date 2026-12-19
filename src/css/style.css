@@ -2771,3 +2771,410 @@ body.band-low .passage-body { font-size: 18px; line-height: 1.95; }
 @media (prefers-reduced-motion: reduce) {
   .dock-float .skill.accent:not(:disabled) { animation: none !important; }
 }
+
+/* ================= v2.0 顶级商业 RPG 全站统一视觉规范(全屏黑曜鎏金玻璃 · 电影光影 · 细节拉满) ================= */
+
+/* 0. 全局页面丝滑入场、电影级按钮高光与细腻滚动条 */
+.stage-fullscreen {
+  animation: stageReveal 0.32s cubic-bezier(0.22, 0.9, 0.3, 1);
+}
+@keyframes stageReveal {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
+}
+.hub-vfx-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+.stage-fullscreen .btn.primary {
+  background: linear-gradient(135deg, #4c6ef5 0%, #364fc7 55%, #5f3dc4 100%);
+  border: 1px solid rgba(255, 224, 130, 0.45);
+  box-shadow: 0 6px 20px rgba(59, 91, 219, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+.stage-fullscreen .btn.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 8px 26px rgba(95, 61, 196, 0.55), 0 0 16px rgba(255, 212, 59, 0.28);
+}
+.stage-fullscreen .btn.secondary {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #fff;
+  backdrop-filter: blur(8px);
+}
+.stage-fullscreen .btn.secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 224, 130, 0.6);
+}
+.stage-fullscreen .btn.ghost {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: rgba(255, 252, 240, 0.92);
+}
+.stage-fullscreen .btn.ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 224, 130, 0.5);
+  color: #fff;
+}
+.stage-fullscreen .muted { color: rgba(255, 250, 232, 0.74) !important; }
+.stage-fullscreen .pbar {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.stage-fullscreen .pbar i {
+  background: linear-gradient(90deg, #4dabf7, #9775fa, #ffd43b);
+}
+.stage-fullscreen .pbar.ok i {
+  background: linear-gradient(90deg, #40c057, #8ce99a);
+}
+
+/* 1. 全站顶部游戏主导航栏(黑曜鎏金玻璃 + 激活金边光条) */
+.stage-fullscreen .appbar {
+  background: linear-gradient(180deg, rgba(10, 14, 34, 0.82) 0%, rgba(14, 20, 46, 0.66) 100%) !important;
+  border-bottom: 1px solid rgba(255, 224, 130, 0.28) !important;
+  box-shadow: 0 10px 30px rgba(4, 8, 22, 0.38);
+  backdrop-filter: blur(18px) saturate(1.25);
+  color: #fff;
+}
+.stage-fullscreen .appbar .who b { color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
+.stage-fullscreen .appbar .xp { background: rgba(255, 255, 255, 0.16); }
+.stage-fullscreen .appbar .xp i { background: linear-gradient(90deg, #ffd43b, #ff922b); box-shadow: 0 0 8px rgba(255, 212, 59, 0.7); }
+.stage-fullscreen .nav-item {
+  color: rgba(255, 250, 234, 0.82);
+  border-radius: 12px;
+  border: 1px solid transparent;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.stage-fullscreen .nav-item:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.stage-fullscreen .nav-item.on {
+  background: linear-gradient(135deg, rgba(255, 212, 59, 0.22), rgba(112, 72, 232, 0.26));
+  border-color: rgba(255, 224, 130, 0.55);
+  color: #ffe066;
+  box-shadow: 0 4px 14px rgba(255, 212, 59, 0.18);
+}
+.stage-fullscreen .wallet .chip.gold {
+  background: linear-gradient(135deg, rgba(255, 212, 59, 0.22), rgba(240, 140, 0, 0.22));
+  border: 1px solid rgba(255, 212, 59, 0.45);
+  color: #ffe066;
+}
+.stage-fullscreen .wallet .chip.ticket {
+  background: linear-gradient(135deg, rgba(151, 117, 250, 0.26), rgba(59, 91, 219, 0.24));
+  border: 1px solid rgba(177, 151, 252, 0.48);
+  color: #e5dbff;
+}
+.stage-fullscreen .wallet .icon-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+.stage-fullscreen .wallet .icon-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 224, 130, 0.55);
+}
+
+/* 2. 全屏主城世界地图:全面黑曜鎏金通透玻璃化 */
+.hub-stage .panel,
+.hub-stage .course-banner,
+.hub-stage .world-panel,
+.sub-stage .panel,
+.sub-stage .kpi,
+.sub-stage .wb-card,
+.sub-stage .item,
+.sub-stage .empty,
+.sub-stage .chat-card,
+.sub-stage .closing-card,
+.sub-stage .result-hero,
+.arena-stage-bg .arena-panel,
+.onboard-stage .theater-card,
+.lobby-screen .profile-card {
+  background: linear-gradient(160deg, rgba(14, 20, 46, 0.72) 0%, rgba(10, 14, 34, 0.64) 100%) !important;
+  border: 1px solid rgba(255, 224, 130, 0.26) !important;
+  box-shadow: 0 18px 46px rgba(4, 8, 22, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  backdrop-filter: blur(16px) saturate(1.2);
+  color: #fff !important;
+}
+.hub-stage h1, .hub-stage h2, .hub-stage h3, .hub-stage b,
+.sub-stage h1, .sub-stage h2, .sub-stage h3, .sub-stage b,
+.arena-stage-bg h1, .arena-stage-bg h2, .arena-stage-bg h3, .arena-stage-bg b,
+.onboard-stage h1, .onboard-stage h2, .onboard-stage h3, .onboard-stage b,
+.lobby-screen h1, .lobby-screen h2, .lobby-screen h3, .lobby-screen b {
+  color: #ffffff;
+}
+.hub-stage .hero-showcase {
+  background: linear-gradient(135deg, rgba(18, 26, 62, 0.78) 0%, rgba(42, 28, 74, 0.68) 100%) !important;
+  border-color: rgba(255, 212, 59, 0.42) !important;
+}
+.hub-stage .hero-show-skill { color: #ffe066; }
+.hub-stage .parent-note-card {
+  background: linear-gradient(135deg, rgba(66, 36, 18, 0.72) 0%, rgba(48, 20, 42, 0.68) 100%) !important;
+  border: 1.5px solid rgba(255, 192, 120, 0.5) !important;
+}
+.hub-stage .pnc-badge { color: #ffd8a8; }
+.hub-stage .pnc-text { color: #fff8e7; }
+.hub-stage .greet .bubble {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.hub-stage .greet .bubble .who { color: #ffe066; }
+.hub-stage .stats .stat {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 10px 6px;
+}
+.hub-stage .stats .stat b { color: #ffe066; }
+.hub-stage .stats .stat span { color: rgba(255, 250, 232, 0.78); }
+.hub-stage .goals li {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.hub-stage .cta-due,
+.hub-stage .cta-ai {
+  background: linear-gradient(135deg, rgba(59, 91, 219, 0.45), rgba(124, 58, 237, 0.45)) !important;
+  border-color: rgba(255, 224, 130, 0.42) !important;
+  color: #fff !important;
+}
+
+/* 区域切换标签:暗夜琉璃质感 + 选中发光主题边 */
+.hub-stage .region-tab {
+  background: rgba(14, 20, 46, 0.62) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  color: rgba(255, 252, 240, 0.88) !important;
+  backdrop-filter: blur(12px);
+}
+.hub-stage .region-tab.on {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--rc) 42%, rgba(16, 22, 52, 0.86)), rgba(16, 22, 52, 0.82)) !important;
+  border: 1.5px solid color-mix(in srgb, var(--rc) 75%, #ffe066) !important;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--rc) 34%, rgba(0, 0, 0, 0.45)) !important;
+  color: #fff !important;
+}
+.hub-stage .region-tab .rt-txt span { color: rgba(255, 250, 232, 0.78); }
+
+/* 关卡冒险卡片:立体琉璃关卡铭牌 */
+.hub-stage .node-card {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.05) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  color: #fff !important;
+}
+.hub-stage .node-card:not(:disabled):hover {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.2) 0%, color-mix(in srgb, var(--rc) 24%, rgba(255, 255, 255, 0.08)) 100%) !important;
+  border-color: rgba(255, 224, 130, 0.75) !important;
+}
+.hub-stage .node.boss .node-card:not(:disabled) {
+  background: linear-gradient(135deg, rgba(245, 159, 0, 0.24) 0%, rgba(112, 72, 232, 0.24) 100%) !important;
+  border: 1.5px solid rgba(255, 212, 59, 0.72) !important;
+}
+.hub-stage .node-kp { color: rgba(255, 250, 232, 0.78); }
+.hub-stage .node-foe {
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 250, 232, 0.9);
+}
+.hub-stage .node-foe.boss {
+  background: linear-gradient(135deg, rgba(255, 212, 59, 0.34), rgba(240, 140, 0, 0.34));
+  color: #ffe066;
+}
+
+/* 3. 商城/排行榜/逃跑名册/聊天/结算/引导/家庭大厅细节统一高级化 */
+.stage-fullscreen .tag {
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 252, 240, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.stage-fullscreen .tag.accent {
+  background: rgba(255, 212, 59, 0.22);
+  color: #ffe066;
+  border-color: rgba(255, 212, 59, 0.45);
+}
+.stage-fullscreen .tag.ok {
+  background: rgba(47, 158, 110, 0.28);
+  color: #8ce99a;
+  border-color: rgba(140, 233, 154, 0.45);
+}
+.stage-fullscreen .tag.hot {
+  background: rgba(240, 62, 62, 0.28);
+  color: #ffc9c9;
+  border-color: rgba(255, 135, 135, 0.45);
+}
+.stage-fullscreen .chip-btn {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  color: rgba(255, 252, 240, 0.92) !important;
+}
+.stage-fullscreen .chip-btn.on {
+  background: linear-gradient(135deg, #4c6ef5, #7048e8) !important;
+  border-color: rgba(255, 224, 130, 0.65) !important;
+  color: #fff !important;
+}
+.stage-fullscreen .tabs {
+  background: rgba(12, 16, 38, 0.62) !important;
+  border: 1px solid rgba(255, 224, 130, 0.24) !important;
+}
+.stage-fullscreen .tab.on {
+  background: linear-gradient(135deg, rgba(255, 212, 59, 0.24), rgba(112, 72, 232, 0.34)) !important;
+  color: #ffe066 !important;
+  border: 1px solid rgba(255, 224, 130, 0.55);
+}
+.stage-fullscreen .item.rarity-card-legend {
+  background: linear-gradient(135deg, rgba(56, 36, 12, 0.78), rgba(34, 18, 56, 0.78)) !important;
+  border: 1.5px solid rgba(255, 212, 59, 0.75) !important;
+}
+.stage-fullscreen .item.rarity-card-epic {
+  background: linear-gradient(135deg, rgba(46, 16, 48, 0.76), rgba(16, 20, 48, 0.74)) !important;
+  border: 1.5px solid rgba(230, 73, 128, 0.55) !important;
+}
+.stage-fullscreen .rank-row {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.stage-fullscreen .rank-row.top1 {
+  background: linear-gradient(90deg, rgba(255, 212, 59, 0.26), rgba(255, 255, 255, 0.08));
+  border-color: rgba(255, 212, 59, 0.65);
+}
+.stage-fullscreen .rank-row.top2 {
+  background: linear-gradient(90deg, rgba(206, 212, 218, 0.22), rgba(255, 255, 255, 0.08));
+  border-color: rgba(206, 212, 218, 0.5);
+}
+.stage-fullscreen .rank-row.top3 {
+  background: linear-gradient(90deg, rgba(255, 146, 43, 0.22), rgba(255, 255, 255, 0.08));
+  border-color: rgba(255, 192, 120, 0.5);
+}
+.stage-fullscreen .rank-no,
+.stage-fullscreen .rank-score b { color: #ffe066; }
+.stage-fullscreen .rank-sub,
+.stage-fullscreen .rank-score span { color: rgba(255, 250, 232, 0.76); }
+.stage-fullscreen .arena-hero-preview {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 224, 130, 0.28);
+}
+.stage-fullscreen input,
+.stage-fullscreen select,
+.stage-fullscreen textarea {
+  background: rgba(10, 14, 34, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  color: #fff;
+}
+.stage-fullscreen input::placeholder { color: rgba(255, 250, 232, 0.55); }
+.stage-fullscreen .grade-tile,
+.stage-fullscreen .class-card {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+.stage-fullscreen .grade-tile:hover,
+.stage-fullscreen .class-card:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 224, 130, 0.65);
+}
+.stage-fullscreen .class-rule { color: rgba(255, 250, 232, 0.86); }
+.stage-fullscreen .name-preview {
+  background: linear-gradient(135deg, rgba(255, 212, 59, 0.22), rgba(112, 72, 232, 0.28));
+  border: 1.5px solid rgba(255, 212, 59, 0.55);
+  color: #ffe066;
+}
+.stage-fullscreen .chatlog {
+  background: rgba(8, 12, 28, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.stage-fullscreen .msg.star span,
+.stage-fullscreen .msg.tutor span {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.stage-fullscreen .msg.me span {
+  background: linear-gradient(135deg, #4c6ef5, #7048e8);
+  color: #fff;
+}
+.stage-fullscreen .reward {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 224, 130, 0.3);
+  color: #fff;
+}
+.stage-fullscreen .reward b { color: #ffe066; }
+.stage-fullscreen .profile-foot {
+  background: rgba(8, 12, 28, 0.45);
+  border-top-color: rgba(255, 255, 255, 0.12);
+}
+.stage-fullscreen .profile-meta,
+.stage-fullscreen .profile-stats { color: rgba(255, 250, 232, 0.84); }
+.stage-fullscreen .ko-overlay-card {
+  background: linear-gradient(160deg, rgba(14, 20, 46, 0.92), rgba(10, 14, 34, 0.92)) !important;
+  border: 1.5px solid rgba(255, 212, 59, 0.55) !important;
+  color: #fff;
+}
+.stage-fullscreen .ko-overlay-card h2 b { color: #ffe066; }
+.stage-fullscreen .checklist li { color: rgba(255, 250, 232, 0.92); }
+.stage-fullscreen .checklist svg { color: #8ce99a; }
+.stage-fullscreen .lead,
+.stage-fullscreen .note { color: rgba(255, 250, 232, 0.84); }
+.stage-fullscreen .seg {
+  background: rgba(8, 12, 28, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+.stage-fullscreen .seg-btn { color: rgba(255, 250, 232, 0.78); }
+.stage-fullscreen .seg-btn.on {
+  background: linear-gradient(135deg, #ffd43b, #f08c00);
+  color: #1f1404;
+  font-weight: 700;
+}
+
+/* v2.0 视觉审计全量对比度与暗夜琉璃细节修补 */
+.stage-fullscreen .bubble {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid rgba(255, 224, 130, 0.28) !important;
+  color: #fff !important;
+  box-shadow: none !important;
+}
+.stage-fullscreen .bubble .who { color: #ffe066 !important; }
+.stage-fullscreen .bubble .text { color: rgba(255, 252, 242, 0.96) !important; }
+.stage-fullscreen .item-foot {
+  background: rgba(8, 12, 28, 0.48) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+.stage-fullscreen .chat-head {
+  background: rgba(8, 12, 28, 0.48) !important;
+  border-bottom: 1px solid rgba(255, 224, 130, 0.22) !important;
+  color: #fff !important;
+}
+.stage-fullscreen .chat-input {
+  background: rgba(8, 12, 28, 0.42) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+.stage-fullscreen .field > span,
+.stage-fullscreen .check span,
+.stage-fullscreen .pick-label,
+.stage-fullscreen .meet figcaption span,
+.stage-fullscreen .m-row,
+.stage-fullscreen .m-num,
+.stage-fullscreen .mastery-list li,
+.stage-fullscreen .battle-summary,
+.stage-fullscreen .battle-summary span,
+.stage-fullscreen .wb-stem,
+.stage-fullscreen .wb-cause,
+.stage-fullscreen .wb-steps li {
+  color: rgba(255, 252, 240, 0.92) !important;
+}
+.stage-fullscreen .battle-summary {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+}
+.hub-stage .stat-ico {
+  background: rgba(255, 212, 59, 0.16) !important;
+  color: #ffe066 !important;
+}
+.stage-fullscreen .tab.on em {
+  background: rgba(255, 212, 59, 0.22) !important;
+  color: #ffe066 !important;
+}
+.stage-fullscreen .kpi b { color: #ffe066; }
+.stage-fullscreen .kpi.ok b { color: #8ce99a; }
+.stage-fullscreen .kpi.hot b { color: #ff8787; }
+.stage-fullscreen .kpi span { color: rgba(255, 250, 232, 0.8); }
+.stage-fullscreen .link { color: #ffe066 !important; }

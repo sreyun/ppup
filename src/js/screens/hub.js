@@ -4,10 +4,20 @@ import { mount, esc, talk, scriptLine, appBar, appBarHandlers, stars, bar, modal
 import { sfx } from '../sfx.js';
 import { icon, REGION_ICON } from '../icons.js';
 import { portrait, heroArt, ring, sceneBackdrop } from '../art.js';
+import { createVfxStage } from '../vfx.js';
 import { courseOf, kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import { openingLine } from '../companion.js';
 import { cloudSnapshot } from '../cloud.js';
+
+let hubVfx = null;
+
+function destroyHubVfx() {
+  if (hubVfx) {
+    hubVfx.destroy();
+    hubVfx = null;
+  }
+}
 
 function inWindow(t) {
   const s = ctx.save.settings;
@@ -240,6 +250,7 @@ function render(first = false) {
   mount(
     `<div class="stage-fullscreen hub-stage" style="--rc:${region.color}">
       ${sceneBackdrop(region.id)}
+      <canvas class="vfx-canvas hub-vfx-canvas" id="hubVfxCanvas" aria-hidden="true"></canvas>
       <div class="stage-vignette"></div>
       ${appBar('hub')}
       <main class="page hub hub-world">
@@ -307,6 +318,9 @@ function render(first = false) {
       finish: () => go('closing', 'self'),
     },
   );
+  destroyHubVfx();
+  const hCanvas = document.getElementById('hubVfxCanvas');
+  if (hCanvas) hubVfx = createVfxStage(hCanvas, { themeColor: region.color || '#ffd43b', ambientCount: 24 });
   if (first || !ctx.session.greeted) {
     ctx.session.greeted = true;
     const line = openingLine(s, t);

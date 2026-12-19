@@ -149,7 +149,7 @@ export function portrait(id, emotion = 'happy', { skinColor, gender, svgOnly = f
     const label = CHARACTER_LABEL[id] || id;
     const ringStyle = skinColor && skinColor !== 'default' ? ` style="--skin-ring:${skinColor}"` : '';
     return `<div class="live-portrait lp-${id}" data-emotion="${emotion}"${ringStyle} role="img" aria-label="${label} ${emotion}">
-      <img class="lp-img" src="${src}" alt="${label}" decoding="async">
+      <img class="lp-img" src="${src}" alt="${label}">
       <span class="lp-sheen" aria-hidden="true"></span>
       <span class="voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
     </div>`;
@@ -710,7 +710,7 @@ export function sceneBackdrop(id) {
   const key = SCENE_ASSETS[id] ? id : 'ext';
   const src = SCENE_ASSETS[key];
   return `<div class="live-scene ls-${key}" data-region="${key}" aria-hidden="true">
-    <img class="ls-img" src="${src}" alt="" decoding="async">
+    <img class="ls-img" src="${src}" alt="">
     <div class="ls-motes"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   </div>`;
 }
