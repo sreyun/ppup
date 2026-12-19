@@ -14,7 +14,7 @@ let base;
 
 before(async () => {
   dir = await mkdtemp(join(tmpdir(), 'ppup-test-'));
-  srv = await startServer({ dataDir: dir, env: { AI_PROVIDER: 'mock', AI_DAILY_LIMIT: '3', VERSION: 'test123' } });
+  srv = await startServer({ dataDir: dir, env: { AI_PROVIDER: 'mock', AI_DAILY_LIMIT: '3', VERSION: 'test123', RATE_REGISTER: '100', RATE_LOGIN: '100' } });
   base = `http://127.0.0.1:${srv.port}`;
 });
 
@@ -96,6 +96,9 @@ test('自由提问:安全过滤、正常回答、每日额度', async () => {
   const { data } = await api('POST', '/api/account/login', { username: 'nainai03', password: 'abc12345' });
   const t = data.token;
   assert.equal((await api('POST', '/api/tutor/ask', { question: '为什么天是蓝的' })).status, 401);
+  // 家长没打开开关时拒绝
+  assert.equal((await api('POST', '/api/tutor/ask', { question: '为什么天是蓝的', grade: 2 }, t)).status, 403);
+  await api('PUT', '/api/save', { save: { ...SAVE(1), settings: { aiTutor: true } }, baseRev: 0 }, t);
   const pi = await api('POST', '/api/tutor/ask', { question: '我家住在幸福小区5号楼', grade: 2 }, t);
   assert.equal(pi.data.blocked, true);
   assert.equal(pi.data.reason, 'personal');
@@ -109,6 +112,21 @@ test('自由提问:安全过滤、正常回答、每日额度', async () => {
   }
   const over = await api('POST', '/api/tutor/ask', { question: '再问一个', grade: 2 }, t);
   assert.equal(over.status, 429);
+});
+
+test('登录限流:同一账号短时间内尝试太多次返回 429', async () => {
+  const d2 = await mkdtemp(join(tmpdir(), 'ppup-rl-'));
+  const s2 = await startServer({ dataDir: d2, env: { RATE_LOGIN: '2', RATE_REGISTER: '1' } });
+  const b2 = `http://127.0.0.1:${s2.port}`;
+  const post = (p, body) => fetch(b2 + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await post('/api/account/register', { username: 'rl01', password: 'abc12345', consent: true })).status, 200);
+  assert.equal((await post('/api/account/register', { username: 'rl02', password: 'abc12345', consent: true })).status, 429);
+  for (let i = 0; i < 2; i++) assert.equal((await post('/api/account/login', { username: 'rl01', password: 'bad12345' })).status, 401);
+  assert.equal((await post('/api/account/login', { username: 'rl01', password: 'abc12345' })).status, 429);
+  const cfg = await (await fetch(`${b2}/api/config`)).json();
+  assert.equal(cfg.ai, false);
+  await s2.close();
+  await rm(d2, { recursive: true, force: true });
 });
 
 test('家长关闭自由提问后接口拒绝', async () => {

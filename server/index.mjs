@@ -65,8 +65,8 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
   }
 
   const limits = {
-    register: createLimiter({ max: 5, windowMs: 3600000 }),
-    login: createLimiter({ max: 10, windowMs: 600000 }),
+    register: createLimiter({ max: Number(env.RATE_REGISTER || 5), windowMs: 3600000 }),
+    login: createLimiter({ max: Number(env.RATE_LOGIN || 10), windowMs: 600000 }),
     tutor: createLimiter({ max: 6, windowMs: 60000 }),
     write: createLimiter({ max: 60, windowMs: 60000 }),
   };
@@ -186,7 +186,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       if (!limits.tutor.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '问得太快啦,先想一想再问吧');
       const b = await readBody(req);
       const settings = (fam.save && fam.save.settings) || {};
-      if (settings.aiTutor === false) throw new HttpError(403, 'ai_off', '家长已关闭自由提问');
+      if (settings.aiTutor !== true) throw new HttpError(403, 'ai_off', '家长还没有打开自由提问');
       const screened = screenQuestion(b.question);
       if (!screened.ok) return { blocked: true, reason: screened.reason, flag: screened.flag || null, answer: screened.reply };
       const today = dayKey(now());
