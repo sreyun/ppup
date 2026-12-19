@@ -1,0 +1,9 @@
+.git
+.wpecs
+docs
+tests
+scripts
+node_modules
+dist
+out
+*.md

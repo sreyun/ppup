@@ -1,0 +1,176 @@
+// 界面公共部件:挂载与事件绑定、弹窗、提示、角色说话、顶部导航栏。
+import { ctx, go, now, store, band } from './ctx.js';
+import { icon } from './icons.js';
+import { portrait } from './art.js';
+import { say, logDialogue, CHARACTERS } from './companion.js';
+import { speak, setVoiceEnabled } from './voice.js';
+import * as E from './engine.js';
+import { courseOf } from './content/index.js';
+
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const app = () => document.getElementById('app');
+
+export function mount(html, handlers = {}) {
+  const root = app();
+  root.innerHTML = html;
+  bind(root, handlers);
+}
+
+export function bind(root, handlers) {
+  root.querySelectorAll('[data-act]').forEach((el) => {
+    const name = el.dataset.act;
+    const evt = el.dataset.evt || 'click';
+    if (handlers[name]) el.addEventListener(evt, (e) => handlers[name](el, e));
+  });
+}
+
+export function toast(text, kind = '') {
+  document.querySelectorAll('.toast').forEach((t) => t.remove());
+  const t = document.createElement('div');
+  t.className = `toast ${kind}`;
+  t.setAttribute('role', 'status');
+  t.textContent = text;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2400);
+}
+
+export function modal(html, handlers = {}, { wide = false } = {}) {
+  closeModal();
+  const m = document.createElement('div');
+  m.className = 'modal-mask';
+  m.innerHTML = `<div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(m);
+  bind(m, { close: closeModal, ...handlers });
+  const first = m.querySelector('input, button.primary');
+  if (first) first.focus();
+  return m;
+}
+
+export function closeModal() {
+  document.querySelectorAll('.modal-mask').forEach((m) => m.remove());
+}
+
+// 确认对话框:返回 Promise<boolean>
+export function confirmBox({ title, body, ok = '确定', cancel = '再想想', danger = false }) {
+  return new Promise((resolve) => {
+    modal(
+      `<h3>${esc(title)}</h3><div class="modal-body">${body}</div>
+       <div class="btns end"><button class="btn ghost" data-act="no">${esc(cancel)}</button><button class="btn ${danger ? 'danger' : 'primary'}" data-act="yes">${esc(ok)}</button></div>`,
+      {
+        yes: () => {
+          closeModal();
+          resolve(true);
+        },
+        no: () => {
+          closeModal();
+          resolve(false);
+        },
+      },
+    );
+  });
+}
+
+// 角色说一句:显示在气泡里、换上对应表情,并用该角色的声线朗读
+export function talk(line, { target = '#talk', speakIt = true, noSave = false, band: bandOverride } = {}) {
+  if (!line) return Promise.resolve();
+  const box = document.querySelector(target);
+  if (box) {
+    const ch = CHARACTERS[line.role];
+    box.innerHTML = `<div class="bubble ${line.role}" aria-live="polite"><div class="who">${esc(ch ? ch.name : '')}</div><div class="text">${esc(line.text)}</div></div>`;
+  }
+  document.querySelectorAll(`[data-face="${line.role}"]`).forEach((f) => {
+    f.innerHTML = portrait(line.role, line.emotion);
+  });
+  if (!speakIt) return Promise.resolve();
+  let p;
+  if (noSave) p = speak(line.text, { role: line.role, band: bandOverride || 'low', emotion: line.emotion });
+  else if (!ctx.save || !ctx.save.settings.voice) return Promise.resolve();
+  else p = speak(line.text, { role: line.role, band: bandOverride || band(), emotion: line.emotion, prefs: ctx.save.settings });
+  // 说话时嘴巴动起来,说完停下
+  const faces = document.querySelectorAll(`[data-face="${line.role}"]`);
+  faces.forEach((f) => f.classList.add('talking'));
+  return p.finally(() => faces.forEach((f) => f.classList.remove('talking')));
+}
+
+export function scriptLine(role, text, emotion = 'encourage') {
+  if (ctx.save) logDialogue(ctx.save, role, text, 'script', now());
+  return { role, text, emotion };
+}
+
+// 台词库开头一句 + 本题的具体讲解,合成一句话记录和朗读
+export function compose(role, scene, extra) {
+  const l = say(ctx.save, role, scene, {}, now());
+  ctx.save.dialogueLog.pop();
+  return scriptLine(role, `${l.text}${extra}`, l.emotion);
+}
+
+export function skinColor() {
+  const it = E.ITEMS.find((i) => i.id === ctx.save.equipped.skin);
+  return it ? it.color : undefined;
+}
+
+// 顶部导航栏:身份与等级、主导航、货币、声音与家长入口
+const NAV = [
+  ['hub', '闯关地图', 'map'],
+  ['wrongbook', '逃跑名册', 'book'],
+  ['shop', '商城', 'bag'],
+  ['chat', '和小星聊聊', 'chat'],
+];
+
+export function appBar(active) {
+  const s = ctx.save;
+  const h = s.hero;
+  const pct = Math.round((h.exp / E.expToNext(h.level)) * 100);
+  const cls = E.CLASSES[s.profile.classId];
+  const due = E.dueWrongs(s, now(), true).length;
+  const nav = NAV.filter(([k]) => k !== 'chat' || s.settings.voiceChat)
+    .map(
+      ([k, label, ic]) =>
+        `<button class="nav-item ${active === k ? 'on' : ''}" data-act="nav" data-to="${k}" ${active === k ? 'aria-current="page"' : ''}>${icon(ic, { size: 18 })}<span>${label}</span>${k === 'wrongbook' && due ? `<em class="badge">${due}</em>` : ''}</button>`,
+    )
+    .join('');
+  return `<header class="appbar">
+    <div class="appbar-in">
+      <div class="brand">
+        <div class="avatar" data-face="${s.profile.classId}">${portrait(s.profile.classId, 'happy', { skinColor: skinColor() })}</div>
+        <div class="who">
+          <b>${esc(s.profile.nickname)}</b>
+          <span class="muted small">${courseOf(s).fullLabel} · ${cls.name} · Lv.${h.level}</span>
+          <span class="xp" title="经验 ${h.exp}/${E.expToNext(h.level)}"><i style="width:${pct}%"></i></span>
+        </div>
+      </div>
+      <nav class="nav" aria-label="主导航">${nav}</nav>
+      <div class="wallet">
+        <span class="chip gold" title="金币">${icon('coin', { size: 16 })}${s.wallet.gold}</span>
+        <span class="chip ticket" title="星愿券">${icon('ticket', { size: 16 })}${s.wallet.tickets}</span>
+        <button class="icon-btn" data-act="voice" title="${s.settings.voice ? '关闭声音' : '打开声音'}" aria-label="声音开关">${icon(s.settings.voice ? 'speaker' : 'mute')}</button>
+        <button class="icon-btn" data-act="parent" title="家长" aria-label="家长">${icon('user')}</button>
+      </div>
+    </div>
+  </header>`;
+}
+
+export const appBarHandlers = {
+  nav: (el) => go(el.dataset.to),
+  voice: (el) => {
+    const s = ctx.save;
+    s.settings.voice = !s.settings.voice;
+    setVoiceEnabled(s.settings.voice);
+    store();
+    el.innerHTML = icon(s.settings.voice ? 'speaker' : 'mute');
+    toast(s.settings.voice ? '声音已打开' : '声音已关闭');
+  },
+  parent: () => go('parentGate', 'parent'),
+};
+
+export function stars(n, max = 3) {
+  let out = '';
+  for (let i = 0; i < max; i++) out += `<span class="st ${i < n ? 'on' : ''}">${icon('star', { size: 16, fill: i < n })}</span>`;
+  return `<span class="stars" aria-label="${n} 星">${out}</span>`;
+}
+
+export function bar(pct, cls = '') {
+  return `<span class="pbar ${cls}"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></span>`;
+}

@@ -1,0 +1,280 @@
+// 星光秘境服务端:提供静态页面,以及二期的家长账号、存档同步、墨老师自由提问接口。
+// 只用 Node 自带模块。用法:node server/index.mjs(环境变量见 docs/服务端.md)
+import { createServer as createHttpServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { extname, join, normalize, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createStore } from './store.mjs';
+import { hashPassword, verifyPassword, normalizeUsername, passwordProblem, loadSecret, signToken, verifyToken, createLimiter } from './auth.mjs';
+import { aiConfig, screenQuestion, askTutor } from './tutor.mjs';
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+const MAX_BODY = 2 * 1024 * 1024;
+
+class HttpError extends Error {
+  constructor(status, code, message) {
+    super(message || code);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function dayKey(t) {
+  // 按上海时间算“今天”
+  return new Date(t + 8 * 3600000).toISOString().slice(0, 10);
+}
+
+// 数据目录是否单独挂载(容器重建后数据还在)
+function isMounted(dir) {
+  if (process.env.DATA_PERSISTENT) return process.env.DATA_PERSISTENT === '1';
+  try {
+    const target = resolve(dir);
+    return readFileSync('/proc/self/mountinfo', 'utf8')
+      .split('\n')
+      .some((l) => l.split(' ')[4] === target);
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1', env = process.env, fetchImpl = fetch, now = () => Date.now() } = {}) {
+  root = resolve(root || join(dirname(fileURLToPath(import.meta.url)), '..'));
+  dataDir = resolve(dataDir || env.DATA_DIR || join(root, 'data'));
+  const store = createStore(dataDir);
+  await store.init();
+  const secret = await loadSecret(dataDir);
+  const ai = aiConfig(env);
+  const aiDaily = Number(env.AI_DAILY_LIMIT || 30);
+  const persistent = isMounted(dataDir);
+  let version = env.VERSION || '';
+  try {
+    version = version || (await readFile(join(root, 'version.txt'), 'utf8')).trim();
+  } catch (_) {
+    version = version || 'dev';
+  }
+
+  const limits = {
+    register: createLimiter({ max: Number(env.RATE_REGISTER || 5), windowMs: 3600000 }),
+    login: createLimiter({ max: Number(env.RATE_LOGIN || 10), windowMs: 600000 }),
+    tutor: createLimiter({ max: 6, windowMs: 60000 }),
+    write: createLimiter({ max: 60, windowMs: 60000 }),
+  };
+
+  function clientIp(req) {
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    return xff || req.socket.remoteAddress || '?';
+  }
+
+  async function readBody(req) {
+    const chunks = [];
+    let size = 0;
+    for await (const c of req) {
+      size += c.length;
+      if (size > MAX_BODY) throw new HttpError(413, 'too_large', '数据太大了');
+      chunks.push(c);
+    }
+    if (!size) return {};
+    try {
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch (_) {
+      throw new HttpError(400, 'bad_json', '请求格式不对');
+    }
+  }
+
+  async function auth(req) {
+    const h = String(req.headers.authorization || '');
+    const tok = h.startsWith('Bearer ') ? h.slice(7) : '';
+    const data = verifyToken(secret, tok, now());
+    if (!data) throw new HttpError(401, 'unauthorized', '请先登录家长账号');
+    const fam = await store.getFamily(data.fid);
+    if (!fam || (fam.pv || 0) !== (data.pv || 0)) throw new HttpError(401, 'unauthorized', '登录已失效,请重新登录');
+    return fam;
+  }
+
+  const issue = (fam) => signToken(secret, { fid: fam.id, pv: fam.pv || 0 }, now());
+  const accountView = (fam) => ({ username: fam.username, createdAt: fam.createdAt, rev: fam.rev, saveUpdatedAt: fam.saveUpdatedAt, hasSave: !!fam.save });
+
+  function validSave(s) {
+    return s && typeof s === 'object' && !Array.isArray(s) && typeof s.version === 'number' && s.profile && typeof s.profile === 'object';
+  }
+
+  const routes = {
+    'GET /api/config': async () => ({ accounts: true, ai: !!ai, aiDaily: ai ? aiDaily : 0, persistent, version }),
+
+    'POST /api/account/register': async (req) => {
+      if (!limits.register.take(clientIp(req), now())) throw new HttpError(429, 'rate_limited', '注册太频繁了,请稍后再试');
+      const b = await readBody(req);
+      const username = normalizeUsername(b.username);
+      if (!username) throw new HttpError(400, 'bad_username', '账号请用手机号、邮箱或 3 位以上的字母数字');
+      const pp = passwordProblem(b.password);
+      if (pp) throw new HttpError(400, 'bad_password', pp);
+      if (b.consent !== true) throw new HttpError(400, 'need_consent', '请先确认您是孩子的监护人并同意隐私说明');
+      const fam = await store.createFamily(username, { passHash: await hashPassword(b.password), pv: 0, consentAt: now() });
+      if (!fam) throw new HttpError(409, 'exists', '这个账号已经注册过了,请直接登录');
+      return { token: issue(fam), account: accountView(fam) };
+    },
+
+    'POST /api/account/login': async (req) => {
+      const b = await readBody(req);
+      const username = normalizeUsername(b.username);
+      if (!limits.login.take(`${clientIp(req)}|${username}`, now())) throw new HttpError(429, 'rate_limited', '尝试次数太多了,请 10 分钟后再试');
+      const id = username && store.findUser(username);
+      const fam = id && (await store.getFamily(id));
+      // 账号不存在时也做一次哈希,避免靠响应时间猜账号
+      const ok = fam ? await verifyPassword(String(b.password || ''), fam.passHash) : (await hashPassword('x'), false);
+      if (!ok) throw new HttpError(401, 'bad_login', '账号或密码不对');
+      return { token: issue(fam), account: accountView(fam) };
+    },
+
+    'GET /api/account': async (req) => ({ account: accountView(await auth(req)) }),
+
+    'POST /api/account/password': async (req) => {
+      const fam = await auth(req);
+      const b = await readBody(req);
+      if (!(await verifyPassword(String(b.old || ''), fam.passHash))) throw new HttpError(401, 'bad_login', '原密码不对');
+      const pp = passwordProblem(b.password);
+      if (pp) throw new HttpError(400, 'bad_password', pp);
+      const passHash = await hashPassword(b.password);
+      const next = await store.updateFamily(fam.id, (cur) => ({ ...cur, passHash, pv: (cur.pv || 0) + 1 }));
+      return { token: issue(next) };
+    },
+
+    'POST /api/account/delete': async (req) => {
+      const fam = await auth(req);
+      const b = await readBody(req);
+      if (!(await verifyPassword(String(b.password || ''), fam.passHash))) throw new HttpError(401, 'bad_login', '密码不对');
+      await store.deleteFamily(fam.id);
+      return { deleted: true };
+    },
+
+    'GET /api/save': async (req) => {
+      const fam = await auth(req);
+      return { save: fam.save, rev: fam.rev, updatedAt: fam.saveUpdatedAt };
+    },
+
+    'PUT /api/save': async (req) => {
+      const fam = await auth(req);
+      if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '同步太频繁了');
+      const b = await readBody(req);
+      if (!validSave(b.save)) throw new HttpError(400, 'bad_save', '存档格式不对');
+      let conflict = null;
+      const next = await store.updateFamily(fam.id, (cur) => {
+        if (!b.force && Number(b.baseRev) !== cur.rev) {
+          conflict = cur;
+          return null;
+        }
+        return { ...cur, save: b.save, rev: cur.rev + 1, saveUpdatedAt: now() };
+      });
+      if (conflict) throw Object.assign(new HttpError(409, 'conflict', '云端有更新的进度'), { extra: { rev: conflict.rev, updatedAt: conflict.saveUpdatedAt } });
+      return { rev: next.rev, updatedAt: next.saveUpdatedAt };
+    },
+
+    'POST /api/tutor/ask': async (req) => {
+      if (!ai) throw new HttpError(503, 'ai_disabled', '墨老师的自由提问还没有开通');
+      const fam = await auth(req);
+      if (!limits.tutor.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '问得太快啦,先想一想再问吧');
+      const b = await readBody(req);
+      const settings = (fam.save && fam.save.settings) || {};
+      if (settings.aiTutor !== true) throw new HttpError(403, 'ai_off', '家长还没有打开自由提问');
+      const screened = screenQuestion(b.question);
+      if (!screened.ok) return { blocked: true, reason: screened.reason, flag: screened.flag || null, answer: screened.reply };
+      const today = dayKey(now());
+      const used = fam.aiUsage && fam.aiUsage.day === today ? fam.aiUsage.count : 0;
+      if (used >= aiDaily) throw new HttpError(429, 'ai_quota', `今天已经问了 ${aiDaily} 个问题啦,明天再来问吧`);
+      await store.updateFamily(fam.id, (cur) => ({ ...cur, aiUsage: { day: today, count: used + 1 } }));
+      let answer;
+      try {
+        answer = await askTutor(ai, { question: screened.question, grade: Number(b.grade) || 0, subject: b.subject, nickname: String(b.nickname || '').slice(0, 12) }, fetchImpl);
+      } catch (e) {
+        console.error('tutor error:', e.message);
+        throw new HttpError(502, 'ai_failed', '墨老师暂时没想好,过一会儿再问吧');
+      }
+      return { answer, left: Math.max(0, aiDaily - used - 1) };
+    },
+  };
+
+  async function serveStatic(req, res, pathname) {
+    let p = pathname;
+    if (p === '/' || p === '') p = '/index.html';
+    const allowed = p === '/index.html' || p === '/version.txt' || p === '/favicon.ico' || p.startsWith('/src/');
+    let file = allowed ? normalize(join(root, p)) : join(root, 'index.html');
+    if (!file.startsWith(root)) file = join(root, 'index.html');
+    try {
+      const st = await stat(file);
+      if (!st.isFile()) throw new Error('not file');
+    } catch (_) {
+      if (p === '/version.txt') {
+        res.writeHead(200, { 'content-type': TYPES['.txt'], 'cache-control': 'no-store' });
+        return res.end(`${version}\n`);
+      }
+      if (p.startsWith('/src/') || p === '/favicon.ico') {
+        res.writeHead(404, { 'content-type': TYPES['.txt'] });
+        return res.end('not found');
+      }
+      file = join(root, 'index.html');
+    }
+    const ext = extname(file);
+    const cache = p === '/version.txt' ? 'no-store' : 'no-cache';
+    res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': cache, 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' });
+    if (req.method === 'HEAD') return res.end();
+    return res.end(await readFile(file));
+  }
+
+  const server = createHttpServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://x');
+      let pathname;
+      try {
+        pathname = decodeURIComponent(url.pathname);
+      } catch (_) {
+        throw new HttpError(400, 'bad_path', '地址不对');
+      }
+      if (pathname === '/healthz') {
+        res.writeHead(200, { 'content-type': TYPES['.txt'] });
+        return res.end('ok');
+      }
+      if (pathname.startsWith('/api/')) {
+        const handler = routes[`${req.method} ${pathname}`];
+        if (!handler) throw new HttpError(404, 'not_found', '没有这个接口');
+        const out = await handler(req);
+        res.writeHead(200, { 'content-type': TYPES['.json'], 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+        return res.end(JSON.stringify(out));
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method', '不支持');
+      return await serveStatic(req, res, pathname);
+    } catch (e) {
+      const status = e.status || 500;
+      if (status >= 500 && e.code !== 'ai_failed' && e.code !== 'ai_disabled') console.error(e);
+      if (!res.headersSent) res.writeHead(status, { 'content-type': TYPES['.json'], 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ error: e.code || 'server_error', message: e.status ? e.message : '服务器出错了', ...(e.extra || {}) }));
+    }
+  });
+
+  await new Promise((ok) => server.listen(port, host, ok));
+  const addr = server.address();
+  return { server, port: addr.port, store, dataDir, close: () => new Promise((ok) => server.close(ok)) };
+}
+
+// 直接运行时启动
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT || process.argv[2] || 8080);
+  const host = process.env.HOST || '0.0.0.0';
+  startServer({ port, host }).then(({ port: p, dataDir }) => {
+    const ai = aiConfig();
+    console.log(`星光秘境服务已启动:http://${host}:${p}/ 数据目录 ${dataDir} 自由提问 ${ai ? `${ai.provider}/${ai.model}` : '未开通'}`);
+  });
+  const stop = () => process.exit(0);
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+}

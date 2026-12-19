@@ -1,0 +1,245 @@
+// 引擎规则测试:掌握度、选题配比、调难、伤害、星级、金币上限、错题回访、商城。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as E from '../src/js/engine.js';
+import { makeRng, DAY, HOUR } from '../src/js/util.js';
+import { findStage } from '../src/js/content/index.js';
+
+const T0 = new Date(2026, 11, 18, 16, 0, 0).getTime();
+
+function fresh(grade = 2, classId = 'sword') {
+  const s = E.createSave({ grade, nickname: '勇敢的小鹿', classId, favorite: '熊猫', pinHash: 'x', now: T0 });
+  E.ensureDaily(s, T0);
+  return s;
+}
+
+test('掌握度:一次答对 +8 / 难题 +12,提示后答对 +3,两次都错 -6,范围 0-100', () => {
+  const s = fresh();
+  E.applyMastery(s, 'g2.math.addsub', { correct: true, attemptNo: 1, difficulty: 2 }, T0);
+  assert.equal(E.getMastery(s, 'g2.math.addsub').score, 8);
+  E.applyMastery(s, 'g2.math.addsub', { correct: true, attemptNo: 1, difficulty: 4 }, T0);
+  assert.equal(E.getMastery(s, 'g2.math.addsub').score, 20);
+  E.applyMastery(s, 'g2.math.addsub', { correct: true, attemptNo: 2, difficulty: 4 }, T0);
+  assert.equal(E.getMastery(s, 'g2.math.addsub').score, 23);
+  E.applyMastery(s, 'g2.math.addsub', { correct: false, attemptNo: 2, difficulty: 4 }, T0);
+  assert.equal(E.getMastery(s, 'g2.math.addsub').score, 17);
+  for (let i = 0; i < 20; i++) E.applyMastery(s, 'g2.math.addsub', { correct: true, attemptNo: 1, difficulty: 5 }, T0);
+  assert.equal(E.getMastery(s, 'g2.math.addsub').score, 100);
+  assert.equal(E.masteryState(39), 'new');
+  assert.equal(E.masteryState(40), 'practicing');
+  assert.equal(E.masteryState(80), 'mastered');
+});
+
+test('掌握度:已掌握且间隔 7 天后仍一次答对,升为牢固', () => {
+  const s = fresh();
+  s.mastery['g2.poem'] = { score: 85, last: T0 };
+  E.applyMastery(s, 'g2.poem', { correct: true, attemptNo: 1, difficulty: 3 }, T0 + 8 * DAY);
+  assert.equal(E.getMastery(s, 'g2.poem').solid, true);
+});
+
+test('掌握度:超过 14 天未练习每周 -3,最低 60', () => {
+  const s = fresh();
+  s.mastery['g2.poem'] = { score: 90, last: T0 };
+  E.decayMastery(s, T0 + 15 * DAY);
+  assert.equal(s.mastery['g2.poem'].score, 87);
+  E.decayMastery(s, T0 + 15 * DAY);
+  assert.equal(s.mastery['g2.poem'].score, 87, '同一周不重复扣');
+  E.decayMastery(s, T0 + 200 * DAY);
+  assert.equal(s.mastery['g2.poem'].score, 60);
+});
+
+test('调难:连对 3 题升一星,连错 2 题降一星,范围 1-5', () => {
+  assert.equal(E.nextOffset(0, { streakRight: 3, streakWrong: 0 }), 1);
+  assert.equal(E.nextOffset(0, { streakRight: 2, streakWrong: 0 }), 0);
+  assert.equal(E.nextOffset(0, { streakRight: 0, streakWrong: 2 }), -1);
+  assert.equal(E.targetDifficulty(90, 2), 5);
+  assert.equal(E.targetDifficulty(0, -2), 1);
+  assert.equal(E.targetDifficulty(50, 0), 2);
+});
+
+test('选题配比:有旧知识点和到期错题时,约 60/25/15', () => {
+  const s = fresh();
+  s.mastery['g2.chn.words'] = { score: 50, last: T0 };
+  s.mastery['g2.poem'] = { score: 60, last: T0 };
+  const fake = { id: 'g2w01', kp: 'g2.chn.words', difficulty: 1, stem: 'x' };
+  E.addWrong(s, fake, '', T0 - 2 * DAY);
+  E.addWrong(s, { ...fake, id: 'g2w02' }, '', T0 - 2 * DAY);
+  const { stage } = findStage('g2-math-1');
+  const plan = E.buildPlan(s, stage, makeRng(1), T0, 20);
+  const count = (src) => plan.filter((p) => p.source === src).length;
+  assert.equal(plan.length, 20);
+  assert.equal(count('review'), 5);
+  assert.equal(count('wrong'), 2, '到期错题只有 2 道');
+  assert.equal(count('new'), 13);
+  assert.equal(plan[0].source, 'new');
+  assert.equal(plan[1].source, 'new');
+});
+
+test('选题配比:新玩家只出本关内容', () => {
+  const s = fresh();
+  const { stage } = findStage('g2-chn-1');
+  const plan = E.buildPlan(s, stage, makeRng(2), T0, 10);
+  assert.ok(plan.every((p) => p.source === 'new' && p.kp === 'g2.chn.pinyin'));
+});
+
+test('取题:手写题打乱选项后答案仍正确,错因下标同步', () => {
+  const s = fresh();
+  for (let i = 0; i < 50; i++) {
+    const q = E.pickQuestion(s, 'g2.chn.pinyin', 1, new Set(), makeRng(i + 1), T0);
+    assert.ok(E.checkAnswer(q, q.answer));
+    if (q.id === 'g2c01') {
+      assert.equal(q.options[q.answer], '海');
+      const iMei = q.options.indexOf('每');
+      assert.equal(E.misconceptionFor(q, iMei), '“每”读 měi,没有三点水');
+    }
+  }
+});
+
+test('取题:避开本关已出的题', () => {
+  const s = fresh();
+  const used = new Set();
+  const seen = new Set();
+  for (let i = 0; i < 8; i++) {
+    const q = E.pickQuestion(s, 'g2.chn.pinyin', 2, used, makeRng(100 + i), T0);
+    used.add(q.id);
+    seen.add(q.id);
+  }
+  assert.equal(seen.size, 8, '8 道拼音题应各不相同');
+});
+
+test('判定:填空题按数值比较', () => {
+  const q = { type: 'input', answer: '2.5', misByValue: { 25: '小数点没点上' } };
+  assert.ok(E.checkAnswer(q, '2.50'));
+  assert.ok(!E.checkAnswer(q, '25'));
+  assert.equal(E.misconceptionFor(q, '25'), '小数点没点上');
+});
+
+test('伤害:难度、连击、提示后答对、职业差异', () => {
+  const sword = fresh(2, 'sword');
+  const medic = fresh(2, 'medic');
+  assert.equal(E.calcDamage(sword, { attemptNo: 1, difficulty: 1, combo: 0 }), 10);
+  assert.equal(E.calcDamage(sword, { attemptNo: 1, difficulty: 1, combo: 5 }), 15);
+  assert.equal(E.calcDamage(sword, { attemptNo: 1, difficulty: 1, combo: 9 }), 15, '连击加成最高 50%');
+  assert.equal(E.calcDamage(sword, { attemptNo: 2, difficulty: 1, combo: 0 }), 5);
+  assert.equal(E.calcDamage(medic, { attemptNo: 2, difficulty: 1, combo: 0 }), 8);
+  assert.equal(E.calcDamage(medic, { attemptNo: 1, difficulty: 3, combo: 0 }), 12);
+});
+
+test('星级', () => {
+  assert.equal(E.calcStars({ cleared: false, firstTryRate: 1, usedHelp: false }), 0);
+  assert.equal(E.calcStars({ cleared: true, firstTryRate: 0.5, usedHelp: false }), 1);
+  assert.equal(E.calcStars({ cleared: true, firstTryRate: 0.8, usedHelp: true }), 2);
+  assert.equal(E.calcStars({ cleared: true, firstTryRate: 0.9, usedHelp: false }), 3);
+  assert.equal(E.calcStars({ cleared: true, firstTryRate: 0.9, usedHelp: true, isBoss: true }), 3);
+});
+
+test('金币:每日 600 上限,超出按 10%,全部记入流水', () => {
+  const s = fresh();
+  assert.equal(E.addGold(s, 500, 'a', T0), 500);
+  assert.equal(E.addGold(s, 200, 'b', T0), 110);
+  assert.equal(s.wallet.gold, 610);
+  assert.equal(s.ledger.reduce((a, l) => a + l.delta, 0), 610);
+  assert.equal(E.addGold(s, 100, 'c', T0 + DAY), 100, '第二天重新计算上限');
+});
+
+test('经验与升级', () => {
+  const s = fresh();
+  assert.equal(E.expForAnswer({ attemptNo: 1, difficulty: 3 }), 14);
+  assert.equal(E.expForAnswer({ attemptNo: 2, difficulty: 3 }), 7);
+  const ups = E.addExp(s, 80 + 100 + 5);
+  assert.equal(ups, 2);
+  assert.equal(s.hero.level, 3);
+  assert.equal(s.hero.exp, 5);
+});
+
+test('每日目标:完成后发金币,三个都完成再发星愿券', () => {
+  const s = fresh();
+  assert.equal(s.daily.goals.length, 2);
+  assert.ok(E.chooseGoal(s, 'correct15'));
+  assert.ok(!E.chooseGoal(s, 'star3'), '第三个目标只能选一次');
+  s.daily.stagesCleared = 2;
+  s.daily.correct = 15;
+  const done = E.settleGoals(s, T0);
+  assert.equal(done.length, 3);
+  assert.equal(s.wallet.gold, 120);
+  assert.equal(s.wallet.tickets, 1);
+  assert.equal(E.settleGoals(s, T0).length, 0, '不重复发放');
+});
+
+test('错题回访:第 1/3/7/14 天,连续两次答对才永久击败,答错重置', () => {
+  const s = fresh();
+  const q = { id: 'g2c01', kp: 'g2.chn.pinyin', difficulty: 1, stem: 'x' };
+  const w = E.addWrong(s, q, '原因', T0);
+  assert.equal(w.due, T0 + DAY);
+  assert.equal(E.dueWrongs(s, T0, true).length, 0);
+  assert.equal(E.dueWrongs(s, T0 + DAY, true).length, 1);
+  assert.equal(E.reviewWrong(s, 'g2c01', true, T0 + DAY), 'progress');
+  assert.equal(s.wrongBook.g2c01.due, T0 + DAY + 3 * DAY);
+  assert.equal(E.reviewWrong(s, 'g2c01', false, T0 + 4 * DAY), 'reset');
+  assert.equal(s.wrongBook.g2c01.streak, 0);
+  assert.equal(E.reviewWrong(s, 'g2c01', true, T0 + 5 * DAY), 'progress');
+  assert.equal(E.reviewWrong(s, 'g2c01', true, T0 + 8 * DAY), 'defeated');
+  assert.equal(E.dueWrongs(s, T0 + 100 * DAY, true).length, 0);
+});
+
+test('错题回访:演示模式下立即到期;变式题不是原题', () => {
+  const s = fresh();
+  E.addWrong(s, { id: 'g2c01', kp: 'g2.chn.pinyin', difficulty: 1, stem: 'x' }, '', T0);
+  s.settings.demoDue = true;
+  assert.equal(E.dueWrongs(s, T0, true).length, 1);
+  for (let i = 0; i < 20; i++) assert.notEqual(E.variantFor(s, s.wrongBook.g2c01, makeRng(i + 1), T0).id, 'g2c01');
+});
+
+test('商城:购买扣金币、不能重复买、24 小时内未使用可退回、装备武器加攻击', () => {
+  const s = fresh();
+  assert.throws(() => E.buyItem(s, 'w_wood', T0), /金币不足/);
+  E.addCurrency(s, 'gold', 2000, 'test', T0);
+  const inst = E.buyItem(s, 'w_wood', T0);
+  assert.equal(s.wallet.gold, 1700);
+  assert.throws(() => E.buyItem(s, 'w_wood', T0), /已经拥有/);
+  assert.ok(E.canReturn(inst, T0 + 23 * HOUR));
+  assert.ok(!E.canReturn(inst, T0 + 25 * HOUR));
+  E.returnItem(s, inst.instanceId, T0 + HOUR);
+  assert.equal(s.wallet.gold, 2000);
+  const inst2 = E.buyItem(s, 'w_iron', T0);
+  E.equipItem(s, inst2.instanceId);
+  assert.equal(E.heroAttack(s), 12);
+  assert.throws(() => E.returnItem(s, inst2.instanceId, T0 + HOUR), /不能退回/, '用过的不能退');
+  assert.throws(() => E.addCurrency(s, 'gold', -999999, 'x', T0), /金币不足/);
+});
+
+test('心愿单进度', () => {
+  const s = fresh();
+  assert.deepEqual(E.wishProgress(s, 1000), { lack: 1000, days: 3 });
+});
+
+test('学习记录:连续天数、按天统计、最近 7 天', () => {
+  const s = fresh();
+  E.recordAnswer(s, { correct: true, attemptNo: 1 }, T0);
+  E.recordAnswer(s, { correct: false, attemptNo: 1 }, T0);
+  E.recordAnswer(s, { correct: true, attemptNo: 2 }, T0);
+  const r = E.dayRecord(s, T0);
+  assert.equal(r.answered, 2);
+  assert.equal(r.firstTry, 1);
+  assert.equal(r.correct, 2);
+  assert.equal(s.streak.days, 1);
+  E.recordAnswer(s, { correct: true, attemptNo: 1 }, T0 + DAY);
+  assert.equal(s.streak.days, 2, '第二天接着学,连续 2 天');
+  E.recordAnswer(s, { correct: true, attemptNo: 1 }, T0 + 4 * DAY);
+  assert.equal(s.streak.days, 1, '中间断了,从 1 重新算');
+  E.addMinutes(s, 12, T0);
+  const week = E.recentDays(s, T0 + DAY, 7);
+  assert.equal(week.length, 7);
+  assert.equal(week[5].minutes, 12);
+});
+
+test('区域进度:星数、通关数、平均掌握度', () => {
+  const s = fresh();
+  const { region } = findStage('g2-math-1');
+  s.stages['g2-math-1'] = { stars: 3, clears: 1 };
+  s.stages['g2-math-2'] = { stars: 1, clears: 1 };
+  const p = E.regionProgress(s, region);
+  assert.equal(p.stars, 4);
+  assert.equal(p.cleared, 2);
+  assert.equal(p.maxStars, region.stages.length * 3);
+});
