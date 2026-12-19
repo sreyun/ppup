@@ -6,6 +6,8 @@ spec:
     push: false
     branches: []
     tag: true
+    tags:
+      - "v*"
   stages:
     - name: 检查
       jobs:
@@ -16,7 +18,7 @@ spec:
             prefer_wait: 600
           image: node:22
           steps:
-            - name: 语法与引用检查
+            - name: 语法与内容审计
               script: |
                 set -eu
                 node --version
@@ -56,6 +58,7 @@ spec:
           context: .
           tags:
             - ${TAG_NAME}
+            - ${COMMIT_SHORT}
             - latest
           build_args:
             VERSION: ${TAG_NAME}
@@ -66,17 +69,18 @@ spec:
           target: 000001a2518d98f5ab9765deaf6a
           deploy_dir: /opt/ppup
           timeout_min: 15
+          secrets: []
+          rollout:
+            rollback: true
+          prune_images:
+            keep: 2
           script: |
             set -eu
-            if [ -f /opt/ci/ppup/docker-compose.yml ]; then
-              echo "清理旧的脚本式部署 /opt/ci/ppup(容器 ppup-web)"
-              docker compose -f /opt/ci/ppup/docker-compose.yml down
-              rm -rf /opt/ci/ppup /opt/ppup-448921
-            fi
             pl_compose_deploy --app ppup --port 127.0.0.1:19115:80
           health:
             type: http
-            target: http://127.0.0.1:19115/healthz
+            target: http://127.0.0.1:19115/version.txt
+            expect: ${TAG_NAME}
             retries: 30
             interval: 2
           publish:
