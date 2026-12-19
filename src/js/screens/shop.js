@@ -3,7 +3,8 @@
 import { ctx, register, now, store } from '../ctx.js';
 import { mount, esc, toast, confirmBox, appBar, appBarHandlers, bar, skinColor } from '../ui.js';
 import { icon } from '../icons.js';
-import { portrait, heroArt, weaponSvg, homePropSvg, sceneBackdrop } from '../art.js';
+import { portrait, hero3D, weaponSvg, homePropSvg, sceneBackdrop } from '../art.js';
+import { createVfxStage } from '../vfx.js';
 import { sfx } from '../sfx.js';
 import * as E from '../engine.js';
 
@@ -34,6 +35,14 @@ const HOME_SLOTS = {
 };
 
 let shopState = { rarity: '全部', previewSkin: null, previewWeapon: null, previewHome: null, angle: 0, fxTick: 0 };
+let shopVfx = null;
+
+function destroyShopVfx() {
+  if (shopVfx) {
+    shopVfx.destroy();
+    shopVfx = null;
+  }
+}
 
 function ownedMap(s) {
   const map = new Map();
@@ -136,10 +145,10 @@ function hero3DStage(s, owned) {
           <div class="pedestal-glow"></div>
         </div>
         <div class="stage-3d-hero ${shopState.fxTick ? 'play-slash' : ''}" data-tick="${shopState.fxTick}">
-          ${heroArt(s.profile.classId, { skinColor: activeSkin ? activeSkin.color : undefined, accentColor: activeSkin ? activeSkin.accent : undefined, weapon: activeWp })}
-          ${activeWp ? `<div class="stage-3d-slash" key="${shopState.fxTick}" aria-hidden="true"></div>` : ''}
+          ${hero3D(s.profile.classId, { gender, skinColor: activeSkin ? activeSkin.color : undefined, accentColor: activeSkin ? activeSkin.accent : undefined, weapon: activeWp })}
         </div>
       </div>
+      <canvas class="vfx-canvas" id="shopVfxCanvas" aria-hidden="true"></canvas>
       <div class="stage-3d-controls">
         <button class="btn glass sm" data-act="rot3d">${icon('refresh', { size: 14 })}切换 3D 视角</button>
         ${previewSkinItem || previewWpItem ? '<button class="btn glass sm" data-act="clearpreview">恢复当前装备</button>' : ''}
@@ -351,12 +360,26 @@ function render() {
       },
     },
   );
+  destroyShopVfx();
+  const vCanvas = document.getElementById('shopVfxCanvas');
+  if (vCanvas) {
+    const pvWp = shopState.previewWeapon ? E.ITEMS.find((i) => i.id === shopState.previewWeapon) : E.equippedWeapon(s);
+    const pvSkin = shopState.previewSkin ? E.ITEMS.find((i) => i.id === shopState.previewSkin) : null;
+    const fxCol = (pvWp && pvWp.fxColor) || (pvSkin && pvSkin.color) || '#ffd43b';
+    shopVfx = createVfxStage(vCanvas, { themeColor: fxCol, ambientCount: 20 });
+    if (shopState.fxTick > 0) {
+      const r = vCanvas.getBoundingClientRect();
+      setTimeout(() => shopVfx && shopVfx.slash(r.width * 0.54, r.height * 0.45, { col: fxCol, crit: true }), 80);
+    }
+  }
 }
 
 register('shop', () => {
+  destroyShopVfx();
   shopState.previewSkin = null;
   shopState.previewWeapon = null;
   shopState.previewHome = null;
   shopState.angle = 0;
+  shopState.fxTick = 0;
   render();
 });

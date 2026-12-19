@@ -3,7 +3,8 @@
 import { ctx, go, register, now, store, band } from '../ctx.js';
 import { mount, bind, esc, toast, closeModal, talk, compose, scriptLine, sleep, confirmBox, skinColor } from '../ui.js';
 import { icon } from '../icons.js';
-import { portrait, heroArt, monsterSvg, sceneBackdrop, clockFace, shapeFigure, fractionFigure, itemsFigure, angleFigure, barsFigure } from '../art.js';
+import { portrait, hero3D, monster3D, sceneBackdrop, clockFace, shapeFigure, fractionFigure, itemsFigure, angleFigure, barsFigure } from '../art.js';
+import { createVfxStage } from '../vfx.js';
 import { kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import * as C from '../combat.js';
@@ -23,6 +24,14 @@ const REGION_INTRO = {
 };
 
 const alive = (b) => ctx.battle === b && ctx.screen === 'battle';
+let battleVfx = null;
+
+function destroyBattleVfx() {
+  if (battleVfx) {
+    battleVfx.destroy();
+    battleVfx = null;
+  }
+}
 
 function start(stageId, reviewEntry) {
   const s = ctx.save;
@@ -73,11 +82,12 @@ function frame() {
         <div class="arena-stage">
           <div class="fighter hero-side">
             <div class="unit-tag hero-tag"><span class="unit-mini-face">${portrait(s.profile.classId, 'proud', { skinColor: skinColor(), gender: E.heroGender(s) })}</span><b>${esc(E.heroNameOf(s))}</b><span>${esc(cls.name)}</span></div>
-            <div class="hero-wrap" id="hero" data-face="${s.profile.classId}">${heroArt(s.profile.classId, { skinColor: skinColor(), weapon: E.equippedWeapon(s) })}</div>
+            <div class="hero-wrap" id="hero" data-face="${s.profile.classId}">${hero3D(s.profile.classId, { gender: E.heroGender(s), skinColor: skinColor(), weapon: E.equippedWeapon(s) })}</div>
             <div class="ground-shadow" aria-hidden="true"></div>
           </div>
           <div class="fighter foe-side" id="foe"></div>
         </div>
+        <canvas class="vfx-canvas" id="vfxCanvas" aria-hidden="true"></canvas>
         <div class="fx-layer" id="fx" aria-hidden="true"></div>
         <div class="callout" id="callout" aria-live="polite"></div>
         <div class="phase-banner" id="phaseBanner" aria-live="polite"></div>
@@ -127,6 +137,10 @@ function frame() {
   renderFoe({ enter: true });
   renderStatus();
   renderTurn();
+  destroyBattleVfx();
+  const canvas = document.getElementById('vfxCanvas');
+  const wp = E.equippedWeapon(s);
+  battleVfx = createVfxStage(canvas, { themeColor: (wp && wp.fxColor) || b.region.color || '#ffd43b', ambientCount: 28 });
 }
 
 function renderSfxButton() {
@@ -196,7 +210,7 @@ function renderFoe({ hit = false, defeated = false, fled = false, enter = false,
       ${b.review ? `<span>${esc(kpName(b.review.kp))}</span>` : ''}
       ${badges}
     </div>
-    <div class="foe-art ${state} ${hit && !gone ? 'hit' : ''} ${enter ? 'enter' : ''}">${monsterSvg(m.name, { boss: m.boss, hpRatio: ratio, phase: b.bossPhase, uid: `${m.id}:${Math.round(ratio * 100)}` })}</div>
+    <div class="foe-art ${state} ${hit && !gone ? 'hit' : ''} ${enter ? 'enter' : ''}">${monster3D(m.name, { regionId: b.region ? b.region.id : 'math', boss: m.boss, hpRatio: ratio, phase: b.bossPhase })}</div>
     <div class="foe-hp-row">
       <span class="hp-label">HP</span>
       <div class="${hpClass}" role="progressbar" aria-label="${esc(m.name)} 生命值" aria-valuenow="${Math.max(0, m.hp)}" aria-valuemin="0" aria-valuemax="${m.max}"><i style="width:${Math.round(ratio * 100)}%"></i>${markers}</div>
@@ -739,6 +753,17 @@ async function playAttack(hit) {
   }
   await sleep(185);
   if (!alive(b)) return;
+  // 实时 Canvas 体积刀光与物理火花粒子(精准命中 3D 怪物中心)
+  if (battleVfx && arena) {
+    const target = document.querySelector('.foe-art') || document.getElementById('foe');
+    if (target) {
+      const ar = arena.getBoundingClientRect();
+      const tr = target.getBoundingClientRect();
+      const wp = E.equippedWeapon(ctx.save);
+      const col = (wp && wp.fxColor) || (b && b.region && b.region.color) || '#ffd43b';
+      battleVfx.slash(tr.left - ar.left + tr.width * 0.5, tr.top - ar.top + tr.height * 0.46, { col, crit: weak || !!(hit && hit.affinity) });
+    }
+  }
   if (fx) {
     const clsId = ctx.save.profile.classId || 'sword';
     const wp = E.equippedWeapon(ctx.save);
@@ -931,6 +956,11 @@ async function playEnemyAttack(block) {
   if (!alive(b)) return;
   if (block === 'hurt') {
     sfx('hurt');
+    if (battleVfx && arena && hero) {
+      const ar = arena.getBoundingClientRect();
+      const hr = hero.getBoundingClientRect();
+      battleVfx.enemyHit(hr.left - ar.left + hr.width * 0.5, hr.top - ar.top + hr.height * 0.45);
+    }
     if (hero) {
       hero.classList.remove('hurt', 'block');
       void hero.offsetWidth;
@@ -944,6 +974,11 @@ async function playEnemyAttack(block) {
     floatText('-1 ♥', 'hurt', '#hero');
   } else {
     sfx('block');
+    if (battleVfx && arena && hero) {
+      const ar = arena.getBoundingClientRect();
+      const hr = hero.getBoundingClientRect();
+      battleVfx.shield(hr.left - ar.left + hr.width * 0.5, hr.top - ar.top + hr.height * 0.48);
+    }
     if (hero) {
       hero.classList.remove('hurt', 'block');
       void hero.offsetWidth;
@@ -1038,6 +1073,13 @@ function useClassSkill() {
     b.hearts = Math.min(b.maxHearts, b.hearts + 1);
     if (sid === 'harmony') b.insp = Math.min(100, b.insp + 15);
     sfx('heal');
+    const arena = document.getElementById('arena');
+    const hero = document.getElementById('hero');
+    if (battleVfx && arena && hero) {
+      const ar = arena.getBoundingClientRect();
+      const hr = hero.getBoundingClientRect();
+      battleVfx.heal(hr.left - ar.left + hr.width * 0.5, hr.top - ar.top + hr.height * 0.52);
+    }
     floatText(sid === 'harmony' ? '+1 ♥ +15灵感' : '+1 ♥', 'heal', '#hero');
     toast(sid === 'harmony' ? '妙音和鸣:回复 1 颗心并 +15 灵感' : '复盘:回复 1 颗心', 'ok');
   } else {
@@ -1062,6 +1104,7 @@ function useClassSkill() {
 
 // ---------------- 结算 ----------------
 function finish(outcome, { retreated = false, timedOut = false } = {}) {
+  destroyBattleVfx();
   const b = ctx.battle;
   if (!b) return;
   clearTimeout(b.idleTimer);

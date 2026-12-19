@@ -658,6 +658,54 @@ export function homePropSvg(id) {
   return map[id] || map.h_lamp;
 }
 
+const HERO_3D_ASSETS = {
+  sword: 'src/assets/hero-sword.jpg',
+  shield: 'src/assets/hero-shield.jpg',
+  medic: 'src/assets/hero-medic.jpg',
+  mage: 'src/assets/char-mage.jpg',
+  bard: 'src/assets/char-bard.jpg',
+  'bard:boy': 'src/assets/char-bard-boy.jpg',
+};
+
+const MOB_3D_ASSETS = {
+  math: { src: 'src/assets/mob-math.jpg', cls: 'mob-t-math' },
+  chn: { src: 'src/assets/mob-chn.jpg', cls: 'mob-t-chn' },
+  eng: { src: 'src/assets/mob-eng.jpg', cls: 'mob-t-eng' },
+  poem: { src: 'src/assets/mob-chn.jpg', cls: 'mob-t-poem' },
+  ext: { src: 'src/assets/mob-math.jpg', cls: 'mob-t-ext' },
+  review: { src: 'src/assets/mob-math.jpg', cls: 'mob-t-ext' },
+};
+
+// 高仿真 3D 电影级全身英雄(无缝径向羽化融入场景 + 实时皮肤光晕着色 + 随身悬浮武器特效)
+export function hero3D(classId, { gender, skinColor, accentColor, weapon } = {}) {
+  const gKey = gender ? `${classId}:${gender}` : '';
+  const src = HERO_3D_ASSETS[gKey] || HERO_3D_ASSETS[classId] || HERO_3D_ASSETS.sword;
+  const label = CHARACTER_LABEL[classId] || classId;
+  const tint = skinColor && skinColor !== 'default' ? skinColor : '';
+  const fx = (weapon && weapon.fxColor) || accentColor || tint || '#ffd43b';
+  const style = `--hero-tint:${tint || 'transparent'};--hero-fx:${fx}`;
+  const wpOverlay = weapon
+    ? `<div class="hero3d-weapon" title="${weapon.name}">${weaponSvg(weapon)}</div>`
+    : '';
+  return `<div class="model-3d hero-3d ${tint ? 'has-skin' : ''}" style="${style}" role="img" aria-label="${label}">
+    <div class="model-3d-aura" aria-hidden="true"></div>
+    <img class="model-3d-img" src="${src}" alt="${label}" decoding="async">
+    ${tint ? '<div class="model-3d-tint" aria-hidden="true"></div>' : ''}
+    ${wpOverlay}
+  </div>`;
+}
+
+// 高仿真 3D 电影级奇幻守卫/Boss 模型(按区域匹配专属 3D 生物 + Boss 阶段光环与狂暴特效)
+export function monster3D(name, { regionId = 'math', boss = false, hpRatio = 1, phase = 1 } = {}) {
+  const pick = MOB_3D_ASSETS[regionId] || MOB_3D_ASSETS.math;
+  const op = (0.65 + 0.35 * Math.max(0, Math.min(1, hpRatio))).toFixed(2);
+  return `<div class="model-3d mob-3d ${pick.cls} ${boss ? 'is-boss' : ''} ${phase >= 3 ? 'is-rage' : ''}" style="--mob-op:${op}" role="img" aria-label="${xmlEsc(name)}">
+    <div class="model-3d-aura mob-aura" aria-hidden="true"></div>
+    <img class="model-3d-img" src="${pick.src}" alt="${xmlEsc(name)}" decoding="async">
+    ${boss ? '<div class="boss-3d-ring" aria-hidden="true"></div>' : ''}
+  </div>`;
+}
+
 export function sceneBackdrop(id) {
   const key = SCENE_ASSETS[id] ? id : 'ext';
   const src = SCENE_ASSETS[key];
