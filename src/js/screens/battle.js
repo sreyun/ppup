@@ -1083,7 +1083,7 @@ function finish(outcome, { retreated = false, timedOut = false } = {}) {
       res.newStars = Math.max(0, res.stars - rec.stars);
       const firstClear = rec.clears === 0;
       if (firstClear || res.newStars) {
-        const bonus = (firstClear ? 30 : 0) + 10 * res.newStars + (b.isBoss && firstClear ? 150 : 0);
+        const bonus = (firstClear ? 5 : 0) + 2 * res.newStars + (b.isBoss && firstClear ? 15 : 0);
         res.gold += E.addGold(s, bonus, b.isBoss && firstClear ? 'Boss 首次通关' : '关卡通关', t);
       }
       if (b.isBoss && firstClear) {

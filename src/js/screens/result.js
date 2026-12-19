@@ -2,7 +2,7 @@
 import { ctx, go, register, now, store } from '../ctx.js';
 import { mount, esc, talk, appBar, appBarHandlers, stars, bar, toast, scriptLine, skinColor } from '../ui.js';
 import { icon } from '../icons.js';
-import { portrait, heroArt } from '../art.js';
+import { portrait, sceneBackdrop } from '../art.js';
 import { say } from '../companion.js';
 import { reviewOutcomeLabel } from '../combat.js';
 
@@ -81,29 +81,33 @@ function render(res, b) {
   const confetti = copy.kind === 'win'
     ? `<div class="confetti-layer" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<i class="confetti-dot c${i % 4}" style="left:${6 + i * 6.8}%;animation-delay:${(i % 5) * 0.14}s"></i>`).join('')}</div>`
     : '';
-  const heroBadge = copy.kind === 'win' ? `<div class="result-hero-art">${heroArt(s.profile.classId, { skinColor: skinColor() })}</div>` : '';
+  const heroBadge = `<div class="result-hero-art">${portrait(s.profile.classId, copy.kind === 'win' ? 'proud' : 'encourage', { skinColor: skinColor() })}</div>`;
   mount(
-    `${appBar('')}
-    <main class="page narrow result">
-      <section class="result-hero ${copy.kind}" data-outcome="${outcomeAttr}" style="--rc:${b.region.color}">
-        ${confetti}
-        ${heroBadge}
-        ${b.review ? '' : `<div class="big-stars">${stars(res.stars)}</div>`}
-        <div class="result-icon ${copy.kind}">${icon(copy.icon, { size: 26 })}</div>
-        <h1>${esc(title)}</h1><p class="muted result-sub">${esc(sub)}</p>
-        ${battleData}
-        <div class="rewards">${rewards}</div>
-        ${res.levelUps ? `<div class="levelup">${icon('trophy', { size: 18 })}升到了 ${s.hero.level} 级</div>` : ''}
-        ${goals}
-      </section>
-      <section class="panel"><div class="speaker-row"><div class="face-lg" data-face="star">${portrait('star', copy.kind === 'win' ? 'proud' : copy.kind === 'lose' ? 'encourage' : 'happy')}</div><div id="talk" class="talk" aria-live="polite"></div></div></section>
-      <section class="panel"><div class="panel-head"><h3>掌握度变化</h3><span class="muted small">80 分以上为“已掌握”</span></div><ul class="mastery-list">${mastery}</ul></section>
-      ${fled}
-      <div class="btns end">
-        ${b.review ? '<button class="btn ghost" data-act="wb">回到名册</button>' : !ctx.session.timeUp && !res.timedOut ? '<button class="btn ghost" data-act="again">再来一次</button>' : ''}
-        <button class="btn primary lg" data-act="home">${ctx.session.timeUp || res.timedOut ? '今天到这里' : '回到地图'}</button>
-      </div>
-    </main>`,
+    `<div class="stage-fullscreen sub-stage">
+      ${sceneBackdrop(b.region ? b.region.id : 'ext')}
+      <div class="stage-vignette"></div>
+      ${appBar('')}
+      <main class="page narrow result sub-world">
+        <section class="result-hero ${copy.kind}" data-outcome="${outcomeAttr}" style="--rc:${b.region.color}">
+          ${confetti}
+          ${heroBadge}
+          ${b.review ? '' : `<div class="big-stars">${stars(res.stars)}</div>`}
+          <div class="result-icon ${copy.kind}">${icon(copy.icon, { size: 26 })}</div>
+          <h1>${esc(title)}</h1><p class="muted result-sub">${esc(sub)}</p>
+          ${battleData}
+          <div class="rewards">${rewards}</div>
+          ${res.levelUps ? `<div class="levelup">${icon('trophy', { size: 18 })}升到了 ${s.hero.level} 级</div>` : ''}
+          ${goals}
+        </section>
+        <section class="panel"><div class="speaker-row"><div class="face-lg" data-face="star">${portrait('star', copy.kind === 'win' ? 'proud' : copy.kind === 'lose' ? 'encourage' : 'happy')}</div><div id="talk" class="talk" aria-live="polite"></div></div></section>
+        <section class="panel"><div class="panel-head"><h3>掌握度变化</h3><span class="muted small">80 分以上为“已掌握”</span></div><ul class="mastery-list">${mastery}</ul></section>
+        ${fled}
+        <div class="btns end">
+          ${b.review ? '<button class="btn glass" data-act="wb">回到名册</button>' : !ctx.session.timeUp && !res.timedOut ? '<button class="btn glass" data-act="again">再来一次</button>' : ''}
+          <button class="btn primary lg" data-act="home">${ctx.session.timeUp || res.timedOut ? '今天到这里' : '回到地图'}</button>
+        </div>
+      </main>
+    </div>`,
     {
       ...appBarHandlers,
       home: () => (ctx.session.timeUp || res.timedOut ? go('closing', 'time') : go('hub')),

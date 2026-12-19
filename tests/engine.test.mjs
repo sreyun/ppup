@@ -133,13 +133,13 @@ test('星级', () => {
   assert.equal(E.calcStars({ cleared: true, firstTryRate: 0.9, usedHelp: true, isBoss: true }), 3);
 });
 
-test('金币:每日 600 上限,超出按 10%,全部记入流水', () => {
+test('金币:每日 100 上限,超出按 10%,全部记入流水', () => {
   const s = fresh();
-  assert.equal(E.addGold(s, 500, 'a', T0), 500);
-  assert.equal(E.addGold(s, 200, 'b', T0), 110);
-  assert.equal(s.wallet.gold, 610);
-  assert.equal(s.ledger.reduce((a, l) => a + l.delta, 0), 610);
-  assert.equal(E.addGold(s, 100, 'c', T0 + DAY), 100, '第二天重新计算上限');
+  assert.equal(E.addGold(s, 80, 'a', T0), 80);
+  assert.equal(E.addGold(s, 40, 'b', T0), 22);
+  assert.equal(s.wallet.gold, 102);
+  assert.equal(s.ledger.reduce((a, l) => a + l.delta, 0), 102);
+  assert.equal(E.addGold(s, 50, 'c', T0 + DAY), 50, '第二天重新计算上限');
 });
 
 test('经验与升级', () => {
@@ -161,7 +161,7 @@ test('每日目标:完成后发金币,三个都完成再发星愿券', () => {
   s.daily.correct = 15;
   const done = E.settleGoals(s, T0);
   assert.equal(done.length, 3);
-  assert.equal(s.wallet.gold, 120);
+  assert.equal(s.wallet.gold, E.GOAL_GOLD_REWARD * 3);
   assert.equal(s.wallet.tickets, 1);
   assert.equal(E.settleGoals(s, T0).length, 0, '不重复发放');
 });
@@ -193,14 +193,14 @@ test('错题回访:演示模式下立即到期;变式题不是原题', () => {
 test('商城:购买扣金币、不能重复买、24 小时内未使用可退回、装备武器加攻击', () => {
   const s = fresh();
   assert.throws(() => E.buyItem(s, 'w_wood', T0), /金币不足/);
-  E.addCurrency(s, 'gold', 2000, 'test', T0);
+  E.addCurrency(s, 'gold', 1000, 'test', T0);
   const inst = E.buyItem(s, 'w_wood', T0);
-  assert.equal(s.wallet.gold, 1700);
+  assert.equal(s.wallet.gold, 920);
   assert.throws(() => E.buyItem(s, 'w_wood', T0), /已经拥有/);
   assert.ok(E.canReturn(inst, T0 + 23 * HOUR));
   assert.ok(!E.canReturn(inst, T0 + 25 * HOUR));
   E.returnItem(s, inst.instanceId, T0 + HOUR);
-  assert.equal(s.wallet.gold, 2000);
+  assert.equal(s.wallet.gold, 1000);
   const inst2 = E.buyItem(s, 'w_iron', T0);
   E.equipItem(s, inst2.instanceId);
   assert.equal(E.heroAttack(s), 12);
@@ -210,7 +210,7 @@ test('商城:购买扣金币、不能重复买、24 小时内未使用可退回�
 
 test('心愿单进度', () => {
   const s = fresh();
-  assert.deepEqual(E.wishProgress(s, 1000), { lack: 1000, days: 3 });
+  assert.deepEqual(E.wishProgress(s, 180), { lack: 180, days: 3 });
 });
 
 test('学习记录:连续天数、按天统计、最近 7 天', () => {

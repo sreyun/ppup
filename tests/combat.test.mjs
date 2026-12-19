@@ -94,7 +94,7 @@ test('答对:伤害、连击、灵感、掌握度、金币经验与击倒判定'
   assert.equal(b.combo, 1);
   assert.equal(b.insp, 20);
   assert.equal(b.firstTry, 1);
-  assert.equal(b.gold, 3);
+  assert.equal(b.gold, 1);
   assert.equal(b.exp, 10);
   assert.equal(E.getMastery(s, 'g2.math.addsub').score, 8);
   assert.ok(ev1.includes('reward'));
@@ -423,8 +423,8 @@ test('错题回访:到期答对推进一步,连续两次答对永久击败;未�
   assert.equal(r2.reviewOutcome, 'defeated');
   assert.equal(C.battleOutcome(r2), 'won');
   assert.ok(s.wrongBook.g2c01.defeatedAt);
-  // 答对本题 +3 金币,永久击败再 +15 金币
-  assert.equal(r2.gold, goldBefore + 18, '答对奖励 3 金币 + 永久击败 15 金币');
+  // 答对本题 +1 金币,永久击败再 +3 金币
+  assert.equal(r2.gold, goldBefore + 4, '答对奖励 1 金币 + 永久击败 3 金币');
   assert.equal(E.dueWrongs(s, due2 + 1200, true).length, 0);
 });
 

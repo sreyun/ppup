@@ -2,6 +2,7 @@
 import { ctx, register, now, store } from '../ctx.js';
 import { mount, esc, toast, confirmBox, appBar, appBarHandlers, bar } from '../ui.js';
 import { icon } from '../icons.js';
+import { sceneBackdrop } from '../art.js';
 import * as E from '../engine.js';
 
 const TABS = [
@@ -52,12 +53,16 @@ function render() {
     body = wishes ? `<div class="item-grid">${wishes}</div>` : `<div class="empty">${icon('trophy', { size: 28 })}<b>还没有心愿</b><span class="muted">可以请爸爸妈妈在家长端添加,比如“周末去科技馆”</span></div>`;
   } else body = `<div class="item-grid">${E.ITEMS.filter((i) => i.kind === tab).map((i) => itemCard(i, t)).join('')}</div>`;
   mount(
-    `${appBar('shop')}
-    <main class="page">
-      <div class="page-head"><div><h1>商城</h1><p class="muted">金币只能靠学习获得,今天还能赚 ${Math.max(0, E.DAILY_GOLD_CAP - s.daily.goldEarned)} 金币。皮肤只改变外观,不影响强弱。</p></div></div>
-      <div class="tabs" role="tablist">${TABS.map(([k, v, ic]) => `<button class="tab ${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}" role="tab" aria-selected="${tab === k}">${icon(ic, { size: 16 })}${v}</button>`).join('')}</div>
-      ${body}
-    </main>`,
+    `<div class="stage-fullscreen sub-stage">
+      ${sceneBackdrop('eng')}
+      <div class="stage-vignette"></div>
+      ${appBar('shop')}
+      <main class="page sub-world">
+        <div class="page-head glass-head"><div><h1>星光商城</h1><p>每一枚金币都来自认真学习,今天还能赚 ${Math.max(0, E.DAILY_GOLD_CAP - s.daily.goldEarned)} 金币。皮肤只改变外观,不影响强弱。</p></div></div>
+        <div class="tabs" role="tablist">${TABS.map(([k, v, ic]) => `<button class="tab ${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}" role="tab" aria-selected="${tab === k}">${icon(ic, { size: 16 })}${v}</button>`).join('')}</div>
+        ${body}
+      </main>
+    </div>`,
     {
       ...appBarHandlers,
       tab: (el) => {

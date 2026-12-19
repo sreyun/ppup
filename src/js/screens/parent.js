@@ -176,9 +176,9 @@ function wishTab() {
       <span class="row-btns">${w.status === 'pending' ? `<button class="btn primary sm" data-act="wishok" data-i="${i}">确认兑换</button>` : ''}<button class="btn ghost sm" data-act="wishdel" data-i="${i}">删除</button></span></li>`,
     )
     .join('');
-  return `<section class="panel form"><div class="panel-head"><h3>心愿单</h3><span class="muted small">孩子用学习得来的金币兑换现实奖励,由您确认并兑现。参考:每天正常学习约得 400 金币</span></div>
+  return `<section class="panel form"><div class="panel-head"><h3>心愿单</h3><span class="muted small">孩子用学习得来的金币兑换现实奖励,由您确认并兑现。参考:每天正常学习约得 50–70 金币</span></div>
     <ul class="list table">${rows || '<li class="muted">还没有心愿</li>'}</ul>
-    <div class="field-row"><label class="field grow"><span>心愿</span><input id="wt" placeholder="例如:周末去科技馆" maxlength="20"></label><label class="field"><span>需要金币</span><input id="wp" type="number" min="100" step="100" placeholder="2000"></label></div>
+    <div class="field-row"><label class="field grow"><span>心愿</span><input id="wt" placeholder="例如:周末去科技馆" maxlength="20"></label><label class="field"><span>需要金币</span><input id="wp" type="number" min="50" step="50" placeholder="300"></label></div>
     <div class="btns"><button class="btn primary" data-act="wishadd">添加</button></div>
   </section>`;
 }

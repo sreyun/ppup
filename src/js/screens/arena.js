@@ -411,7 +411,7 @@ function render() {
             st.room.status = 'finished';
             st.room.winnerKey = foe.hp <= 0 ? me.key : me.hp <= 0 ? foe.key : me.hp > foe.hp ? me.key : me.hp < foe.hp ? foe.key : 'draw';
             if (st.room.winnerKey === me.key) {
-              E.addGold(ctx.save, 30, '星光擂台 KO 胜利', now());
+              E.addGold(ctx.save, 5, '星光擂台 KO 胜利', now());
               store();
               sfx('victory');
             }
@@ -423,7 +423,7 @@ function render() {
             st.lastFx = correct ? `命中 -${out.dmg}!` : '答错受击 -12';
             sfx(correct ? 'crit' : 'hurt');
             if (st.room.status === 'finished' && st.room.winnerKey === st.myKey) {
-              E.addGold(ctx.save, 40, '在线擂台 KO 胜利', now());
+              E.addGold(ctx.save, 8, '在线擂台 KO 胜利', now());
               store();
               sfx('victory');
             }

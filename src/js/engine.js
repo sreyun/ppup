@@ -447,7 +447,9 @@ export function calcStars({ cleared, firstTryRate, usedHelp, isBoss }) {
 }
 
 // ---------------- 经济 ----------------
-export const DAILY_GOLD_CAP = 600;
+export const DAILY_GOLD_CAP = 100;
+export const GOAL_GOLD_REWARD = 8;
+export const DAILY_GOLD_ESTIMATE = 60;
 
 export function ensureDaily(save, now) {
   const day = dayKey(now);
@@ -496,14 +498,14 @@ export function goalProgress(save, goal) {
   return Math.min(goal.target, save.daily[goal.stat] || 0);
 }
 
-// 检查目标完成:每个 40 金币,三个全部完成再得 1 张星愿券
+// 检查目标完成:每个 8 金币,三个全部完成再得 1 张星愿券
 export function settleGoals(save, now) {
   const done = [];
   for (const g of save.daily.goals) {
     if (save.daily.goalRewarded.includes(g.id)) continue;
     if (goalProgress(save, g) >= g.target) {
       save.daily.goalRewarded.push(g.id);
-      addGold(save, 40, `完成目标:${g.text}`, now);
+      addGold(save, GOAL_GOLD_REWARD, `完成目标:${g.text}`, now);
       done.push(g);
     }
   }
@@ -513,7 +515,7 @@ export function settleGoals(save, now) {
   return done;
 }
 
-// 加金币:每日上限 600,超过后按 10% 发放。返回实际到账数。
+// 加金币:每日上限 100,超过后按 10% 发放。返回实际到账数。
 export function addGold(save, amount, reason, now) {
   ensureDaily(save, now);
   const room = Math.max(0, DAILY_GOLD_CAP - save.daily.goldEarned);
@@ -533,8 +535,9 @@ export function addCurrency(save, cur, delta, reason, now) {
   if (save.ledger.length > 500) save.ledger.splice(0, save.ledger.length - 500);
 }
 
+// 精打细算金币体系:普通题一次答对 +1,高难题(4-5星)一次答对 +2,提示后答对 +1
 export function goldForAnswer({ attemptNo, difficulty }) {
-  return attemptNo === 1 ? 3 + (difficulty - 1) : 1;
+  return attemptNo === 1 ? (difficulty >= 4 ? 2 : 1) : 1;
 }
 
 export function expForAnswer({ attemptNo, difficulty }) {
@@ -609,14 +612,14 @@ export function variantFor(save, entry, rng, now) {
 
 // ---------------- 商城 ----------------
 export const ITEMS = [
-  { id: 'w_wood', kind: 'weapon', name: '木质练习剑', rarity: '普通', price: 300, atk: 1, desc: '攻击 +1' },
-  { id: 'w_iron', kind: 'weapon', name: '精钢细剑', rarity: '精良', price: 1000, atk: 2, desc: '攻击 +2' },
-  { id: 'w_star', kind: 'weapon', name: '星辉长剑', rarity: '稀有', price: 3000, atk: 3, desc: '攻击 +3' },
-  { id: 's_blue', kind: 'skin', name: '海蓝披风', rarity: '普通', price: 1500, color: '#2f6fd1', desc: '只改变外观' },
-  { id: 's_green', kind: 'skin', name: '森林斗篷', rarity: '普通', price: 1500, color: '#2f9e6e', desc: '只改变外观' },
-  { id: 's_gold', kind: 'skin', name: '晨曦金甲', rarity: '稀有', price: 4000, color: '#c9a227', desc: '只改变外观' },
-  { id: 'h_lamp', kind: 'home', name: '星光小夜灯', rarity: '普通', price: 200, desc: '家园装饰' },
-  { id: 'h_shelf', kind: 'home', name: '图鉴书架', rarity: '普通', price: 600, desc: '家园装饰' },
+  { id: 'w_wood', kind: 'weapon', name: '木质练习剑', rarity: '普通', price: 80, atk: 1, desc: '攻击 +1' },
+  { id: 'w_iron', kind: 'weapon', name: '精钢细剑', rarity: '精良', price: 240, atk: 2, desc: '攻击 +2' },
+  { id: 'w_star', kind: 'weapon', name: '星辉长剑', rarity: '稀有', price: 600, atk: 3, desc: '攻击 +3' },
+  { id: 's_blue', kind: 'skin', name: '海蓝披风', rarity: '普通', price: 300, color: '#2f6fd1', desc: '只改变外观' },
+  { id: 's_green', kind: 'skin', name: '森林斗篷', rarity: '普通', price: 300, color: '#2f9e6e', desc: '只改变外观' },
+  { id: 's_gold', kind: 'skin', name: '晨曦金甲', rarity: '稀有', price: 800, color: '#c9a227', desc: '只改变外观' },
+  { id: 'h_lamp', kind: 'home', name: '星光小夜灯', rarity: '普通', price: 60, desc: '家园装饰' },
+  { id: 'h_shelf', kind: 'home', name: '图鉴书架', rarity: '普通', price: 160, desc: '家园装饰' },
 ];
 
 export function buyItem(save, itemId, now) {
@@ -653,10 +656,10 @@ export function equipItem(save, instanceId) {
   return item;
 }
 
-// 心愿单进度:还差多少金币、大约再学几天(按每天约 400 金币估算)
+// 心愿单进度:还差多少金币、大约再学几天(按每天约 60 金币估算)
 export function wishProgress(save, price) {
   const lack = Math.max(0, price - save.wallet.gold);
-  return { lack, days: Math.ceil(lack / 400) };
+  return { lack, days: Math.ceil(lack / DAILY_GOLD_ESTIMATE) };
 }
 
 // ---------------- 学习记录(连续天数、按天统计) ----------------

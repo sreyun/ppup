@@ -282,7 +282,7 @@ export function resolveCorrect(b, save, { viaVoice = false, counts = true, now }
       const r = E.reviewWrong(s, q.wrongKey, true, t);
       if (r === 'defeated') {
         s.daily.defeated += 1;
-        b.gold += E.addGold(s, 15, '永久击败一只逃跑的怪', t);
+        b.gold += E.addGold(s, 3, '永久击败一只逃跑的怪', t);
         if (s.profile.classId === 'medic' && b.hearts < b.maxHearts) {
           b.hearts = Math.min(b.maxHearts, b.hearts + 1);
           addEvent(events, 'heal');

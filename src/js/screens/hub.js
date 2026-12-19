@@ -130,7 +130,7 @@ function goalsPanel() {
     : `<div class="goal-choose"><div class="small muted">第三个目标由你来选:</div><div class="chips">${E.CHOOSABLE_GOALS.map((g) => `<button class="chip-btn sm" data-act="goal" data-g="${g.id}">${esc(g.text)}</button>`).join('')}</div></div>`;
   const allDone = d.goals.length >= 3 && d.goals.every((g) => d.goalRewarded.includes(g.id));
   return `<section class="panel">
-    <div class="panel-head"><h3>今日三个小目标</h3><span class="muted small">每个 +40 金币${allDone ? ' · 已全部完成' : ' · 全部完成再得 1 张星愿券'}</span></div>
+    <div class="panel-head"><h3>今日三个小目标</h3><span class="muted small">每个 +${E.GOAL_GOLD_REWARD} 金币${allDone ? ' · 已全部完成' : ' · 全部完成再得 1 张星愿券'}</span></div>
     <ul class="goals">${rows}</ul>${choose}
   </section>`;
 }

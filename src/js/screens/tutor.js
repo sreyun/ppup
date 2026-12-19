@@ -3,7 +3,7 @@
 import { ctx, go, register, now, store, band } from '../ctx.js';
 import { mount, esc, toast, appBar, appBarHandlers } from '../ui.js';
 import { icon } from '../icons.js';
-import { portrait } from '../art.js';
+import { portrait, sceneBackdrop } from '../art.js';
 import { logDialogue } from '../companion.js';
 import { speak, stopSpeaking } from '../voice.js';
 import { loadCloudConfig, cloudSnapshot, refreshAccount, askTutor, cloudErrorText } from '../cloud.js';
@@ -24,21 +24,25 @@ function authProblem(cs, s) {
 function gateScreen(problem) {
   const needsParent = problem.kind === 'login' || problem.kind === 'switch';
   mount(
-    `${appBar('')}
-    <main class="page narrow tutor-gate">
-      <section class="panel tutor-gate-card">
-        <div class="face-lg" data-face="tutor">${portrait('tutor', 'encourage')}</div>
-        <h2>还不能向墨老师自由提问</h2>
-        <p class="muted">${esc(problem.text)}</p>
-        <p class="small muted">为了孩子的使用安全,自由提问默认关闭:需要家长登录账号、确认监护同意,并在家长端打开开关后把存档同步到云端。每次提问都有每日额度与内容安全过滤。</p>
-        ${state.note ? `<div class="notice">${esc(state.note)}</div>` : ''}
-        <div class="btns center">
-          <button class="btn ghost" data-act="home">${icon('back', { size: 16 })}回到地图</button>
-          ${needsParent ? `<button class="btn primary" data-act="setup">${icon('user', { size: 16 })}请家长设置</button>` : ''}
-          ${problem.kind === 'loading' || problem.kind === 'off' ? `<button class="btn secondary" data-act="recheck">${icon('refresh', { size: 16 })}重新检查</button>` : ''}
-        </div>
-      </section>
-    </main>`,
+    `<div class="stage-fullscreen sub-stage">
+      ${sceneBackdrop('math')}
+      <div class="stage-vignette"></div>
+      ${appBar('')}
+      <main class="page narrow tutor-gate sub-world">
+        <section class="panel tutor-gate-card">
+          <div class="face-lg" data-face="tutor">${portrait('tutor', 'encourage')}</div>
+          <h2>还不能向墨老师自由提问</h2>
+          <p class="muted">${esc(problem.text)}</p>
+          <p class="small muted">为了孩子的使用安全,自由提问默认关闭:需要家长登录账号、确认监护同意,并在家长端打开开关后把存档同步到云端。每次提问都有每日额度与内容安全过滤。</p>
+          ${state.note ? `<div class="notice">${esc(state.note)}</div>` : ''}
+          <div class="btns center">
+            <button class="btn ghost" data-act="home">${icon('back', { size: 16 })}回到地图</button>
+            ${needsParent ? `<button class="btn primary" data-act="setup">${icon('user', { size: 16 })}请家长设置</button>` : ''}
+            ${problem.kind === 'loading' || problem.kind === 'off' ? `<button class="btn secondary" data-act="recheck">${icon('refresh', { size: 16 })}重新检查</button>` : ''}
+          </div>
+        </section>
+      </main>
+    </div>`,
     {
       ...appBarHandlers,
       home: () => go('hub'),
@@ -164,26 +168,30 @@ function render() {
     state.greeted = true;
   }
   mount(
-    `${appBar('')}
-    <main class="page narrow tutor-page">
-      <section class="chat-card tutor-card">
-        <div class="chat-head tutor-head">
-          <div class="face-lg" data-face="tutor">${portrait('tutor', 'happy')}</div>
-          <div class="tutor-head-txt"><b>墨老师 · 自由提问</b><span class="muted small">由程序扮演 · 回答由云端大模型生成并经过儿童安全过滤</span></div>
-          <span class="tag accent" id="tutorQuota">${state.left === null ? `每天最多 ${cs.config.aiDaily || 0} 次提问` : state.left === 0 ? '今天的问题额度已经用完' : `今天还能问 ${state.left} 次`}</span>
-        </div>
-        <div id="tutorLog" class="chatlog tutor-log" aria-live="polite"></div>
-        <div class="tutor-sugs" id="tutorSugs">${SUGGESTIONS.map((q) => `<button class="chip-btn sm" data-act="sug" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
-        <div class="chat-input">
-          <form class="type-row" data-act="send" data-evt="submit" autocomplete="off">
-            <input id="tutorIn" maxlength="120" placeholder="把不懂的问题告诉墨老师…" aria-label="向墨老师提问">
-            <button class="btn primary" id="tutorSend" type="submit">${icon('sparkle', { size: 16 })}提问</button>
-          </form>
-          <p class="small muted tutor-note">不要输入姓名、学校、住址、电话等个人信息;墨老师不会记住个人信息。每次提问会占用当日额度,回答问题请以课本和老师讲解为准。${state.note ? `<b class="tutor-warn">${esc(state.note)}</b>` : ''}</p>
-        </div>
-      </section>
-      <div class="btns center"><button class="btn ghost" data-act="home">${icon('back', { size: 16 })}回到地图</button><button class="btn ghost" data-act="clear">${icon('refresh', { size: 16 })}清空本次对话</button></div>
-    </main>`,
+    `<div class="stage-fullscreen sub-stage">
+      ${sceneBackdrop('math')}
+      <div class="stage-vignette"></div>
+      ${appBar('')}
+      <main class="page narrow tutor-page sub-world">
+        <section class="chat-card tutor-card">
+          <div class="chat-head tutor-head">
+            <div class="face-lg" data-face="tutor">${portrait('tutor', 'happy')}</div>
+            <div class="tutor-head-txt"><b>墨老师 · 自由提问</b><span class="muted small">由程序扮演 · 回答由云端大模型生成并经过儿童安全过滤</span></div>
+            <span class="tag accent" id="tutorQuota">${state.left === null ? `每天最多 ${cs.config.aiDaily || 0} 次提问` : state.left === 0 ? '今天的问题额度已经用完' : `今天还能问 ${state.left} 次`}</span>
+          </div>
+          <div id="tutorLog" class="chatlog tutor-log" aria-live="polite"></div>
+          <div class="tutor-sugs" id="tutorSugs">${SUGGESTIONS.map((q) => `<button class="chip-btn sm" data-act="sug" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+          <div class="chat-input">
+            <form class="type-row" data-act="send" data-evt="submit" autocomplete="off">
+              <input id="tutorIn" maxlength="120" placeholder="把不懂的问题告诉墨老师…" aria-label="向墨老师提问">
+              <button class="btn primary" id="tutorSend" type="submit">${icon('sparkle', { size: 16 })}提问</button>
+            </form>
+            <p class="small muted tutor-note">不要输入姓名、学校、住址、电话等个人信息;墨老师不会记住个人信息。每次提问会占用当日额度,回答问题请以课本和老师讲解为准。${state.note ? `<b class="tutor-warn">${esc(state.note)}</b>` : ''}</p>
+          </div>
+        </section>
+        <div class="btns center"><button class="btn glass" data-act="home">${icon('back', { size: 16 })}回到地图</button><button class="btn glass" data-act="clear">${icon('refresh', { size: 16 })}清空本次对话</button></div>
+      </main>
+    </div>`,
     {
       ...appBarHandlers,
       home: () => go('hub'),
