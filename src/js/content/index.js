@@ -1,8 +1,17 @@
 // 按“课程”(年级 + 学期)汇总内容。课程键:g2 = 二年级上学期,g2b = 二年级下学期。
 // 知识点、关卡、题目编号在全部课程里唯一,所以按编号查找时不需要知道是哪个课程。
+import * as g1 from './g1.js';
+import * as g1b from './g1b.js';
 import * as g2 from './g2.js';
+import * as g2b from './g2b.js';
+import * as g3 from './g3.js';
+import * as g3b from './g3b.js';
+import * as g4 from './g4.js';
+import * as g4b from './g4b.js';
 import * as g5 from './g5.js';
+import * as g5b from './g5b.js';
 import { GENERATORS } from './mathgen.js';
+import { G2_EXT, G5_EXT } from './extends.js';
 
 const CN_GRADE = { 1: '一年级', 2: '二年级', 3: '三年级', 4: '四年级', 5: '五年级' };
 
@@ -20,8 +29,16 @@ function course(key, grade, term, mod) {
 }
 
 export const COURSES = {
-  g2: course('g2', 2, '上', g2),
-  g5: course('g5', 5, '上', g5),
+  g1: course('g1', 1, '上', g1),
+  g1b: course('g1b', 1, '下', g1b),
+  g2: course('g2', 2, '上', { ...g2, QUESTIONS: [...g2.QUESTIONS, ...G2_EXT] }),
+  g2b: course('g2b', 2, '下', g2b),
+  g3: course('g3', 3, '上', g3),
+  g3b: course('g3b', 3, '下', g3b),
+  g4: course('g4', 4, '上', g4),
+  g4b: course('g4b', 4, '下', g4b),
+  g5: course('g5', 5, '上', { ...g5, QUESTIONS: [...g5.QUESTIONS, ...G5_EXT] }),
+  g5b: course('g5b', 5, '下', g5b),
 };
 
 // 按年级、学期排好的课程键

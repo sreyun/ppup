@@ -1,12 +1,26 @@
 // 家长端:概览、学习报告、时间与功能、声音、心愿单、记忆与对话、年级与数据
 import { ctx, go, register, now, store } from '../ctx.js';
-import { mount, esc, toast, modal, closeModal, confirmBox, bar } from '../ui.js';
+import { mount, esc, toast, modal, closeModal, confirmBox, bar, sleep } from '../ui.js';
 import { icon } from '../icons.js';
 import { COURSES, COURSE_KEYS, courseOf } from '../content/index.js';
 import * as E from '../engine.js';
 import { CHARACTERS } from '../companion.js';
-import { hashPin, wipeSave } from '../state.js';
+import { hashPin, wipeSave, validateCloudSave, persist } from '../state.js';
 import { listVoices, speak, stopSpeaking, setVoiceEnabled, voiceFor } from '../voice.js';
+import { setSfxEnabled } from '../sfx.js';
+import {
+  loadCloudConfig,
+  cloudSnapshot,
+  refreshAccount,
+  register as cloudRegister,
+  login as cloudLogin,
+  logout as cloudLogout,
+  pullSave,
+  pushSave,
+  changePassword,
+  deleteAccount,
+  cloudErrorText,
+} from '../cloud.js';
 
 const TABS = [
   ['overview', '概览', 'eye'],
@@ -15,6 +29,7 @@ const TABS = [
   ['voice', '声音', 'speaker'],
   ['wish', '心愿单', 'trophy'],
   ['memory', '记忆与对话', 'chat'],
+  ['cloud', '账号与同步', 'cloud'],
   ['data', '年级与数据', 'settings'],
 ];
 const SUBJECT_NAME = { math: '数学', chn: '语文', eng: '英语', poem: '古诗词' };
@@ -95,9 +110,12 @@ function timeTab() {
     </section>
     <section class="panel form"><div class="panel-head"><h3>功能开关</h3></div>
       <label class="switch"><input type="checkbox" id="fv" ${st.voice ? 'checked' : ''}><span>语音朗读</span></label>
+      <label class="switch"><input type="checkbox" id="fs" ${st.sfx ? 'checked' : ''}><span>战斗音效(出招、命中、阶段提示与胜负音乐)</span></label>
       <label class="switch"><input type="checkbox" id="fc" ${st.voiceChat ? 'checked' : ''}><span>语音对话与“和小星聊聊”(使用麦克风)</span></label>
+      <label class="switch"><input type="checkbox" id="fa" ${st.aiTutor ? 'checked' : ''}><span>墨老师自由提问(需服务端开通 AI、家长账号登录,并上传存档后生效)</span></label>
       <label class="switch"><input type="checkbox" id="fd" ${st.demoDue ? 'checked' : ''}><span>演示模式:关卡全部解锁、错题立即可回访</span></label>
       <div class="btns"><button class="btn primary" data-act="savesw">保存</button></div>
+      <p class="small muted">已登录家长账号时,保存会自动尝试把存档同步到云端;如果云端有更新,会保留本机设置并提示你到“账号与同步”处理。</p>
     </section>
   </div>`;
 }
@@ -180,7 +198,87 @@ function dataTab() {
     </section>`;
 }
 
-const BODIES = { overview, report, time: timeTab, voice: voiceTab, wish: wishTab, memory: memoryTab, data: dataTab };
+function fmtTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function cloudTab() {
+  const s = ctx.save;
+  const cs = cloudSnapshot();
+  const cfg = cs.config;
+  if (!cs.configLoaded) return '<section class="panel"><div class="panel-head"><h3>账号与同步</h3></div><p class="muted">正在检查云端服务…</p></section>';
+  if (!cfg.accounts) {
+    return `<section class="panel cloud-off">
+      <div class="panel-head"><h3>当前是单机模式</h3><span class="tag">未连接云端</span></div>
+      <p>所有学习进度、金币和记忆只保存在这台设备的浏览器里,不会上传。这适合纯静态部署或离线使用。</p>
+      <p class="small muted">如果要使用家长账号、跨设备同步和“墨老师自由提问”,请用项目自带的服务端启动:<code>npm start</code>,然后刷新页面。</p>
+    </section>`;
+  }
+  if (!cs.token) {
+    const mode = ctx.cloudMode === 'register' ? 'register' : 'login';
+    const isReg = mode === 'register';
+    return `<section class="panel form cloud-card">
+      <div class="panel-head"><h3>${isReg ? '注册家长账号' : '登录家长账号'}</h3>
+        <div class="seg" role="tablist">
+          <button class="seg-btn ${!isReg ? 'on' : ''}" data-act="cloudmode" data-m="login" role="tab" aria-selected="${!isReg}">登录</button>
+          <button class="seg-btn ${isReg ? 'on' : ''}" data-act="cloudmode" data-m="register" role="tab" aria-selected="${isReg}">注册</button>
+        </div>
+      </div>
+      <p class="lead">账号只给家长使用:登录后可以把本机学习进度备份到云端,并在另一台设备上恢复。</p>
+      <form data-act="${isReg ? 'cregister' : 'clogin'}" data-evt="submit" autocomplete="on">
+        <label class="field"><span>账号(手机号、邮箱或 3 位以上字母数字)</span><input id="cu" name="username" autocomplete="username" maxlength="64" placeholder="例如 mama01"></label>
+        <label class="field"><span>密码(至少 8 位,同时包含字母和数字)</span><input id="cp" name="password" type="password" autocomplete="${isReg ? 'new-password' : 'current-password'}" maxlength="128" placeholder="${isReg ? '例如 abc12345' : '输入密码'}"></label>
+        ${isReg ? '<label class="check"><input type="checkbox" id="cconsent"><span>我是孩子的监护人,同意把学习存档用于云端同步与自由提问,不用于广告</span></label>' : ''}
+        <div class="btns"><button class="btn primary" type="submit">${isReg ? '注册并登录' : '登录'}</button></div>
+      </form>
+      <p class="small muted">孩子界面不需要登录;账号密码只用于云端服务,本机只保存一枚可随时退出的登录令牌。忘记密码请联系部署者重置数据。</p>
+    </section>`;
+  }
+  if (!cs.account) {
+    return `<section class="panel"><div class="panel-head"><h3>正在恢复登录…</h3></div><p class="muted">如果一直停在这里,可能是登录已过期。</p><div class="btns"><button class="btn secondary" data-act="crefresh">重新检查</button><button class="btn ghost" data-act="clogout">退出登录</button></div></section>`;
+  }
+  const a = cs.account;
+  const last = Math.max(Number(cs.meta.lastPushAt) || 0, Number(cs.meta.lastPullAt) || 0);
+  const dirty = !!(a.hasSave && last && s.updatedAt && s.updatedAt > last + 1500);
+  return `<section class="panel cloud-card">
+      <div class="cloud-head">
+        <div class="cloud-avatar">${icon('cloud', { size: 24 })}</div>
+        <div class="cloud-who"><b>${esc(a.username)}</b><span class="muted small">已登录 · 云端第 ${a.rev} 版 · ${a.hasSave ? `有存档(更新于 ${fmtTime(a.saveUpdatedAt)})` : '还没有存档'}${dirty ? ' · 本机有未上传改动' : ''}</span></div>
+        <button class="btn ghost sm" data-act="clogout">${icon('logout', { size: 15 })}退出登录</button>
+      </div>
+      ${ctx.cloudNotice ? `<div class="notice">${esc(ctx.cloudNotice)}</div>` : ''}
+      <div class="cloud-actions">
+        <button class="btn primary" data-act="cpush" ${ctx.cloudBusy ? 'disabled' : ''}>${icon('arrowUp', { size: 16 })}上传本机存档</button>
+        <button class="btn secondary" data-act="cpull" ${ctx.cloudBusy ? 'disabled' : ''}>${icon('arrowDown', { size: 16 })}下载云端存档</button>
+        <button class="btn ghost" data-act="crefresh" ${ctx.cloudBusy ? 'disabled' : ''}>${icon('refresh', { size: 16 })}刷新状态</button>
+      </div>
+      <p class="small muted">上传:用本机进度更新云端;下载:用云端进度替换本机。若云端在你登录后被别处更新,上传前会先询问,不会静默覆盖。${last ? `上次同步:${fmtTime(last)}` : ''}</p>
+      <p class="small muted">自由提问开关在“时间与功能”里;打开并保存时如果已登录,会自动尝试上传存档,让云端生效。</p>
+    </section>
+    <section class="panel form cloud-card">
+      <div class="panel-head"><h3>修改密码</h3><span class="muted small">修改后旧登录令牌立即失效</span></div>
+      <form data-act="cpwd" data-evt="submit">
+        <div class="field-row">
+          <label class="field"><span>原密码</span><input id="cpold" type="password" autocomplete="current-password" maxlength="128"></label>
+          <label class="field"><span>新密码(至少 8 位,字母 + 数字)</span><input id="cpnew" type="password" autocomplete="new-password" maxlength="128"></label>
+        </div>
+        <div class="btns"><button class="btn secondary" type="submit">${icon('key', { size: 16 })}修改密码</button></div>
+      </form>
+    </section>
+    <section class="panel form cloud-card danger-zone">
+      <div class="panel-head"><h3>删除云端账号</h3></div>
+      <p class="small muted">会同时删除云端存档、账号和登录令牌,无法恢复;本机当前进度不会被删除。需要输入账号密码确认。</p>
+      <div class="field-row end">
+        <label class="field"><span>账号密码</span><input id="cdelpin" type="password" autocomplete="current-password" maxlength="128"></label>
+        <button class="btn danger" data-act="cdel" style="align-self:flex-end">${icon('x', { size: 16 })}删除云端账号</button>
+      </div>
+    </section>`;
+}
+
+const BODIES = { overview, report, time: timeTab, voice: voiceTab, wish: wishTab, memory: memoryTab, cloud: cloudTab, data: dataTab };
 
 function render() {
   const s = ctx.save;
@@ -195,8 +293,17 @@ function render() {
     </div>`,
     {
       back: () => (ctx.session.closed && !ctx.session.timeUp ? go('closing', 'self') : go('hub')),
-      tab: (el) => {
-        ctx.parentTab = el.dataset.t;
+      tab: async (el) => {
+        const next = el.dataset.t;
+        ctx.parentTab = next;
+        if (next === 'cloud') {
+          try {
+            if (!cloudSnapshot().configLoaded) await loadCloudConfig();
+            if (cloudSnapshot().token && !cloudSnapshot().loggedIn) await refreshAccount();
+          } catch (e) {
+            toast(cloudErrorText(e), 'warn');
+          }
+        }
         render();
       },
       savetime: () => {
@@ -217,14 +324,29 @@ function render() {
         store();
         toast('今天可以再学 10 分钟', 'ok');
       },
-      savesw: () => {
+      savesw: async () => {
         const st = s.settings;
         st.voice = document.getElementById('fv').checked;
+        st.sfx = document.getElementById('fs').checked;
         st.voiceChat = document.getElementById('fc').checked;
+        st.aiTutor = document.getElementById('fa').checked;
         st.demoDue = document.getElementById('fd').checked;
         setVoiceEnabled(st.voice);
+        setSfxEnabled(st.sfx);
         store();
-        toast('已保存', 'ok');
+        const cs = cloudSnapshot();
+        if (cs.loggedIn) {
+          try {
+            await pushSave(s, { baseRev: cs.account.rev });
+            toast('已保存并同步到云端', 'ok');
+          } catch (e) {
+            if (e.code === 'conflict') toast('已保存到本机;云端有更新,请到“账号与同步”处理', 'warn');
+            else toast(`已保存到本机;云端同步失败:${cloudErrorText(e)}`, 'warn');
+          }
+        } else {
+          toast(st.aiTutor ? '已保存。自由提问还需要登录家长账号并把存档上传到云端后才生效' : '已保存', st.aiTutor ? 'warn' : 'ok');
+        }
+        render();
       },
       preview: (el) => {
         const role = el.dataset.role;
@@ -285,6 +407,190 @@ function render() {
         ctx.hubRegion = null;
         store();
         toast(`已切换到${courseOf(s).label}${courseOf(s).termLabel}`, 'ok');
+        render();
+      },
+      cloudmode: (el) => {
+        ctx.cloudMode = el.dataset.m === 'register' ? 'register' : 'login';
+        ctx.cloudNotice = '';
+        render();
+      },
+      clogin: async (el, e) => {
+        e.preventDefault();
+        if (ctx.cloudBusy) return;
+        const u = document.getElementById('cu').value.trim();
+        const p = document.getElementById('cp').value;
+        if (!u || !p) return toast('请填写账号和密码', 'warn');
+        ctx.cloudBusy = true;
+        try {
+          const acc = await cloudLogin(u, p);
+          ctx.cloudMode = 'login';
+          ctx.cloudNotice = acc.hasSave ? '登录成功。云端已有存档,可以下载到本机,或用本机进度上传更新。' : '登录成功。云端还没有存档,可以先把本机进度上传备份。';
+          toast('登录成功', 'ok');
+        } catch (err) {
+          toast(cloudErrorText(err), 'warn');
+        }
+        ctx.cloudBusy = false;
+        render();
+      },
+      cregister: async (el, e) => {
+        e.preventDefault();
+        if (ctx.cloudBusy) return;
+        const u = document.getElementById('cu').value.trim();
+        const p = document.getElementById('cp').value;
+        if (!u || !p) return toast('请填写账号和密码', 'warn');
+        if (!document.getElementById('cconsent').checked) return toast('请先勾选监护人同意', 'warn');
+        ctx.cloudBusy = true;
+        try {
+          await cloudRegister(u, p, true);
+          ctx.cloudMode = 'login';
+          ctx.cloudNotice = '注册成功。云端还没有存档,可以先把本机进度上传备份。';
+          toast('注册成功,已登录', 'ok');
+        } catch (err) {
+          toast(cloudErrorText(err), 'warn');
+        }
+        ctx.cloudBusy = false;
+        render();
+      },
+      clogout: () => {
+        cloudLogout();
+        ctx.cloudNotice = '';
+        toast('已退出家长账号', 'ok');
+        render();
+      },
+      crefresh: async () => {
+        if (ctx.cloudBusy) return;
+        ctx.cloudBusy = true;
+        try {
+          if (!cloudSnapshot().configLoaded) await loadCloudConfig();
+          if (cloudSnapshot().token) await refreshAccount();
+          else await loadCloudConfig();
+        } catch (err) {
+          toast(cloudErrorText(err), 'warn');
+        }
+        ctx.cloudBusy = false;
+        render();
+      },
+      cpush: async () => {
+        if (ctx.cloudBusy) return;
+        const acc = cloudSnapshot().account;
+        if (!acc) return;
+        ctx.cloudBusy = true;
+        ctx.cloudNotice = '';
+        try {
+          await pushSave(ctx.save, { baseRev: acc.rev });
+          ctx.cloudNotice = `本机存档已上传到云端(第 ${cloudSnapshot().account.rev} 版)。`;
+          toast('已上传到云端', 'ok');
+        } catch (err) {
+          if (err.code === 'conflict') {
+            const remoteRev = err.data && err.data.rev;
+            const ok = await confirmBox({
+              title: '云端存档有更新',
+              body: `<p>云端现在已经是第 <b>${Number(remoteRev) || acc.rev + 1}</b> 版,比你登录时看到的更新。</p><p>要用本机存档覆盖云端吗?覆盖后,别处上传的云端进度会丢失。</p>`,
+              ok: '用本机覆盖云端',
+              cancel: '先不覆盖',
+              danger: true,
+            });
+            if (ok) {
+              try {
+                await pushSave(ctx.save, { baseRev: remoteRev, force: true });
+                ctx.cloudNotice = '已用本机存档覆盖云端。';
+                toast('已覆盖云端存档', 'ok');
+              } catch (err2) {
+                toast(cloudErrorText(err2), 'warn');
+              }
+            }
+          } else if (err.status === 401) {
+            toast('登录已过期,请重新登录', 'warn');
+          } else {
+            toast(cloudErrorText(err), 'warn');
+          }
+        }
+        ctx.cloudBusy = false;
+        render();
+      },
+      cpull: async () => {
+        if (ctx.cloudBusy) return;
+        ctx.cloudBusy = true;
+        ctx.cloudNotice = '';
+        try {
+          const remote = await pullSave();
+          if (!remote.save) {
+            ctx.cloudNotice = '云端还没有存档,可以先点“上传本机存档”。';
+            toast('云端还没有存档', 'warn');
+          } else {
+            const incoming = validateCloudSave(remote.save);
+            if (!incoming) {
+              toast('云端存档版本不受支持,没有覆盖本机', 'warn');
+            } else {
+              const ok = await confirmBox({
+                title: '下载云端存档?',
+                body: `<p>云端存档是第 <b>${remote.rev}</b> 版,最后更新于 ${fmtTime(remote.updatedAt)}。</p><p>下载后会<b>替换本机进度</b>:本机当前的金币、关卡、错题、记忆等会被云端存档覆盖,无法撤销。建议先确认本机没有需要保留的新进度。</p>`,
+                ok: '下载并替换本机',
+                cancel: '先不下载',
+                danger: true,
+              });
+              if (ok) {
+                incoming.updatedAt = remote.updatedAt || incoming.updatedAt;
+                ctx.save = incoming;
+                E.ensureDaily(incoming, now());
+                persist(incoming);
+                setVoiceEnabled(incoming.settings.voice);
+                setSfxEnabled(incoming.settings.sfx);
+                ctx.hubRegion = null;
+                ctx.session.activeMs = 0;
+                ctx.session.timeUp = false;
+                ctx.session.closed = false;
+                ctx.session.lastTick = now();
+                ctx.cloudNotice = `已下载云端第 ${remote.rev} 版存档,本机进度已更新。`;
+                toast('已下载云端存档', 'ok');
+              }
+            }
+          }
+        } catch (err) {
+          toast(cloudErrorText(err), 'warn');
+        }
+        ctx.cloudBusy = false;
+        render();
+      },
+      cpwd: async (el, e) => {
+        e.preventDefault();
+        if (ctx.cloudBusy) return;
+        const oldP = document.getElementById('cpold').value;
+        const newP = document.getElementById('cpnew').value;
+        if (!oldP || !newP) return toast('请填写原密码和新密码', 'warn');
+        ctx.cloudBusy = true;
+        try {
+          await changePassword(oldP, newP);
+          toast('密码已修改,其他设备上的登录已失效', 'ok');
+          ctx.cloudBusy = false;
+          return render();
+        } catch (err) {
+          toast(cloudErrorText(err), 'warn');
+        }
+        ctx.cloudBusy = false;
+        return undefined;
+      },
+      cdel: async () => {
+        if (ctx.cloudBusy) return;
+        const pass = document.getElementById('cdelpin').value;
+        if (!pass) return toast('请输入账号密码确认', 'warn');
+        const ok = await confirmBox({
+          title: '删除云端账号?',
+          body: '<p>云端存档、账号和所有登录令牌都会被永久删除,无法恢复。本机当前进度会保留,但不再同步。</p>',
+          ok: '永久删除云端账号',
+          cancel: '再想想',
+          danger: true,
+        });
+        if (!ok) return;
+        ctx.cloudBusy = true;
+        try {
+          await deleteAccount(pass);
+          ctx.cloudNotice = '';
+          toast('云端账号已删除', 'ok');
+        } catch (err) {
+          toast(cloudErrorText(err), 'warn');
+        }
+        ctx.cloudBusy = false;
         render();
       },
       wipe: async () => {

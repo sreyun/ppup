@@ -105,6 +105,19 @@ test('数学出题器:每个知识点、每个难度、多个种子都生成合�
   }
 });
 
+test('课程体系:一至五年级每学年都有上、下学期,每册四个区域齐全', () => {
+  assert.deepEqual(SUPPORTED_GRADES, [1, 2, 3, 4, 5]);
+  for (const g of SUPPORTED_GRADES) assert.deepEqual(termsOf(g), ['上', '下'], `${g} 年级应有两个学期`);
+  assert.equal(COURSE_KEYS.length, 10);
+  for (const key of COURSE_KEYS) {
+    const c = COURSES[key];
+    assert.equal(c.REGIONS.length, 4, `${key} 应有四个区域`);
+    assert.ok(c.KNOWLEDGE_POINTS.length >= 12, `${key} 知识点偏少`);
+    assert.ok(c.QUESTIONS.length >= 54, `${key} 手写题目偏少:${c.QUESTIONS.length}`);
+    assert.ok(c.QUESTIONS.some((q) => q.difficulty >= 4), `${key} 缺少思维提升/综合题(d4-5)`);
+  }
+});
+
 test('数学出题器:同一个种子生成同一道题', () => {
   const a = generateQuestion('g2.math.addsub', 2, 12345, 2);
   const b = generateQuestion('g2.math.addsub', 2, 12345, 2);

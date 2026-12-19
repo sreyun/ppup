@@ -1,0 +1,233 @@
+// 云端能力客户端(二期服务端):
+// - 家长账号注册/登录/改密/注销(令牌存本机 localStorage,密码不落地)
+// - 存档上传/下载(带版本冲突检测,不会静默覆盖云端或本机)
+// - 墨老师自由提问(需要服务端配置了 AI 且家长在云端存档里打开开关)
+// 全部请求失败都转成带 code 的中文错误;服务端不可用时页面自动退回单机模式。
+const TOKEN_KEY = 'ppup.cloud.token';
+const META_KEY = 'ppup.cloud.meta';
+
+const hasStorage = typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function';
+
+function readStorage(key) {
+  try {
+    return hasStorage ? localStorage.getItem(key) : null;
+  } catch (_) {
+    return null;
+  }
+}
+function writeStorage(key, val) {
+  try {
+    if (!hasStorage) return;
+    if (val === null || val === undefined) localStorage.removeItem(key);
+    else localStorage.setItem(key, val);
+  } catch (_) {
+    /* 隐私模式或存储已满时只保留在内存里 */
+  }
+}
+
+let config = { accounts: false, ai: false, aiDaily: 0, persistent: false, version: '' };
+let configLoaded = false;
+let token = readStorage(TOKEN_KEY) || '';
+let account = null;
+let meta = {};
+try {
+  meta = JSON.parse(readStorage(META_KEY) || '{}') || {};
+} catch (_) {
+  meta = {};
+}
+function saveMeta() {
+  writeStorage(META_KEY, JSON.stringify(meta));
+}
+
+function setToken(t) {
+  token = t || '';
+  writeStorage(TOKEN_KEY, token || null);
+  if (!token) {
+    account = null;
+    meta = {};
+    saveMeta();
+  }
+}
+
+class CloudError extends Error {
+  constructor(message, code = 'cloud_error', status = 0, data = null) {
+    super(message);
+    this.name = 'CloudError';
+    this.code = code;
+    this.status = status;
+    this.data = data;
+  }
+}
+
+async function request(method, path, body, { auth = true, timeout = 12000 } = {}) {
+  if (typeof fetch !== 'function') throw new CloudError('当前环境不能联网', 'no_fetch');
+  const headers = { accept: 'application/json' };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (auth && token) headers.authorization = `Bearer ${token}`;
+  let res;
+  try {
+    const init = { method, headers };
+    if (body !== undefined) init.body = JSON.stringify(body);
+    if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) init.signal = AbortSignal.timeout(timeout);
+    res = await fetch(path, init);
+  } catch (e) {
+    const aborted = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+    throw new CloudError(aborted ? '请求超时了,请检查网络后再试' : '连不上云端服务,请稍后再试', 'network');
+  }
+  let data = null;
+  const text = await res.text();
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch (_) {
+    if (res.ok) throw new CloudError('云端返回了无法识别的内容', 'bad_response', res.status);
+    throw new CloudError('云端服务暂时不可用', 'bad_response', res.status);
+  }
+  if (!res.ok) {
+    if (res.status === 401 && auth) {
+      // 令牌失效:清掉本地登录态,让页面回到未登录
+      setToken('');
+    }
+    throw new CloudError((data && data.message) || '请求没有成功', (data && data.error) || 'request_failed', res.status, data);
+  }
+  return data;
+}
+
+// 读取服务端配置。失败时保持 accounts=false(单机模式),不弹错误
+export async function loadCloudConfig() {
+  try {
+    const out = await request('GET', '/api/config', undefined, { auth: false, timeout: 4000 });
+    if (out && typeof out === 'object' && typeof out.accounts === 'boolean') {
+      config = { accounts: !!out.accounts, ai: !!out.ai, aiDaily: Number(out.aiDaily) || 0, persistent: !!out.persistent, version: String(out.version || '') };
+    } else {
+      config = { accounts: false, ai: false, aiDaily: 0, persistent: false, version: '' };
+    }
+  } catch (_) {
+    config = { accounts: false, ai: false, aiDaily: 0, persistent: false, version: '' };
+  }
+  configLoaded = true;
+  if (token) refreshAccount().catch(() => {});
+  return config;
+}
+
+export function cloudConfig() {
+  return config;
+}
+
+export function isCloudConfigured() {
+  return !!(config.accounts && token);
+}
+
+export function isLoggedIn() {
+  return !!token && !!account;
+}
+
+export function cloudSnapshot() {
+  return {
+    config: { ...config },
+    configLoaded,
+    token: !!token,
+    account: account ? { ...account } : null,
+    meta: { ...meta },
+    loggedIn: !!token && !!account,
+  };
+}
+
+function setAccount(data) {
+  const a = data && data.account ? data.account : data;
+  if (!a || !a.username) return null;
+  account = { ...a, rev: Number(a.rev) || 0 };
+  meta = { ...meta, username: a.username, rev: account.rev, remoteUpdatedAt: Number(a.saveUpdatedAt) || 0 };
+  saveMeta();
+  return account;
+}
+
+export async function refreshAccount() {
+  if (!token) return null;
+  const data = await request('GET', '/api/account');
+  const acc = setAccount(data);
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('ppup-cloud-ready'));
+  } catch (_) {
+    /* 非浏览器环境 */
+  }
+  return acc;
+}
+
+export async function register(username, password, consent) {
+  const data = await request('POST', '/api/account/register', { username, password, consent: !!consent }, { auth: false });
+  setToken(data.token);
+  return setAccount(data);
+}
+
+export async function login(username, password) {
+  const data = await request('POST', '/api/account/login', { username, password }, { auth: false });
+  setToken(data.token);
+  return setAccount(data);
+}
+
+export function logout() {
+  setToken('');
+}
+
+export async function changePassword(oldPassword, newPassword) {
+  const data = await request('POST', '/api/account/password', { old: oldPassword, password: newPassword });
+  if (data.token) setToken(data.token);
+  return true;
+}
+
+export async function deleteAccount(password) {
+  await request('POST', '/api/account/delete', { password });
+  setToken('');
+  return true;
+}
+
+// 下载云端存档。返回 {save, rev, updatedAt};云端没有存档时 save 为 null
+export async function pullSave() {
+  const data = await request('GET', '/api/save');
+  if (account) {
+    account.rev = Number(data.rev) || 0;
+    account.saveUpdatedAt = Number(data.updatedAt) || 0;
+    account.hasSave = !!data.save;
+  }
+  meta = { ...meta, rev: Number(data.rev) || 0, remoteUpdatedAt: Number(data.updatedAt) || 0, lastPullAt: Date.now() };
+  saveMeta();
+  return { save: data.save || null, rev: Number(data.rev) || 0, updatedAt: Number(data.updatedAt) || 0 };
+}
+
+// 上传本机存档。baseRev 默认用账号当前记录的云端版本;遇到并发修改会抛 code=conflict
+export async function pushSave(save, { baseRev, force = false } = {}) {
+  const base = baseRev !== undefined ? baseRev : account ? account.rev : meta.rev || 0;
+  const data = await request('PUT', '/api/save', { save, baseRev: Number(base) || 0, force: !!force });
+  const rev = Number(data.rev) || 0;
+  if (account) {
+    account.rev = rev;
+    account.saveUpdatedAt = Number(data.updatedAt) || 0;
+    account.hasSave = true;
+  }
+  meta = { ...meta, rev, remoteUpdatedAt: Number(data.updatedAt) || 0, lastPushAt: Date.now() };
+  saveMeta();
+  return { rev, updatedAt: Number(data.updatedAt) || 0 };
+}
+
+// 墨老师自由提问。返回 {answer, left} 或 {blocked, reason, flag, answer}
+export async function askTutor({ question, grade, subject, nickname }) {
+  return request('POST', '/api/tutor/ask', { question, grade, subject, nickname });
+}
+
+export function cloudErrorText(e) {
+  if (!e) return '出了点小问题,请稍后再试';
+  const map = {
+    bad_login: '账号或密码不对',
+    exists: '这个账号已经注册过了,请直接登录',
+    rate_limited: '操作太频繁了,请稍后再试',
+    ai_off: '家长还没有在云端存档里打开自由提问',
+    ai_quota: '今天的问题额度用完啦,明天再来问墨老师吧',
+    ai_disabled: '云端暂时没有开通自由提问',
+    ai_failed: '墨老师暂时没想好,过一会儿再问吧',
+    network: '连不上云端服务,请检查网络后再试',
+    conflict: '云端有更新的进度,需要先确认怎么处理',
+  };
+  return (e.code && map[e.code]) || e.message || '出了点小问题,请稍后再试';
+}
+
+export { CloudError };

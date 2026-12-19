@@ -4,6 +4,7 @@ import { modal, closeModal, talk } from './ui.js';
 import { portrait } from './art.js';
 import { say } from './companion.js';
 import { setVoiceEnabled, speechSupported } from './voice.js';
+import { setSfxEnabled } from './sfx.js';
 import { loadSave } from './state.js';
 import * as E from './engine.js';
 import './screens/onboarding.js';
@@ -13,8 +14,10 @@ import './screens/result.js';
 import './screens/wrongbook.js';
 import './screens/shop.js';
 import './screens/chat.js';
+import { loadCloudConfig } from './cloud.js';
 import './screens/closing.js';
 import './screens/parent.js';
+import './screens/tutor.js';
 
 const MINUTE_MS = 60 * 1000;
 
@@ -68,6 +71,7 @@ function boot() {
   ctx.save = loadSave(now());
   if (!ctx.save) return go('onboarding');
   setVoiceEnabled(ctx.save.settings.voice);
+  setSfxEnabled(ctx.save.settings.sfx);
   return go('hub', true);
 }
 
@@ -75,4 +79,5 @@ setInterval(tick, 15000);
 document.addEventListener('visibilitychange', () => {
   ctx.session.lastTick = now();
 });
+loadCloudConfig();
 boot();

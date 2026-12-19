@@ -14,7 +14,7 @@ echo '== playwright-core'
 npm install --no-save --no-audit --no-fund --loglevel=error --registry="${NPM_REGISTRY:-https://registry.npmmirror.com}" playwright-core@1.49.1
 echo '== 启动服务'
 mkdir -p /tmp/ppup-data
-AI_PROVIDER=mock DATA_DIR=/tmp/ppup-data PORT=8080 HOST=127.0.0.1 node server/index.mjs >/tmp/ppup.log 2>&1 &
+AI_PROVIDER=mock DATA_DIR=/tmp/ppup-data PORT=8080 HOST=127.0.0.1 RATE_REGISTER=200 RATE_LOGIN=200 node server/index.mjs >/tmp/ppup.log 2>&1 &
 for i in $(seq 1 30); do
   node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" && break
   sleep 1

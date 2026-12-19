@@ -100,7 +100,7 @@ function render() {
             <figure><div class="face-xl" data-face="star">${portrait('star', 'happy')}</div><figcaption><b>小星</b><span>伙伴 · 和你同龄 · 陪你闯关</span></figcaption></figure>
           </div>
           <div id="talk" class="talk center"></div>
-          <p class="note">人物为占位立绘,正式版为 3D 写实模型。</p>
+          <p class="note">墨老师负责讲解与追问,小星负责陪练、读题和给你打气。</p>
           <div class="btns end"><button class="btn primary lg" data-act="next">你们好!</button></div>
         </div>`,
       ),

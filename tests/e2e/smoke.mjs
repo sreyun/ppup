@@ -1,24 +1,93 @@
-// 浏览器走查(在流水线里运行,不在本地运行):用测试数据走完主要流程,逐页截图,页面报错或卡住就失败。
+// 浏览器走查(在流水线里运行):用测试数据走完主要流程,逐页截图,页面报错或卡住就失败。
+// 走查会尽量算出数学题的正确答案来通关(等待 1 秒以上,避免触发乱点防护),并验证云同步与自由提问。
 // 用法:BASE=http://127.0.0.1:8080/ CHROMIUM=/usr/bin/chromium node tests/e2e/smoke.mjs
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8080/';
 const OUT = process.env.SHOTS || 'e2e-shots';
-const PIN = '2468'; // 走查专用的测试密码,只存在于这次运行的临时浏览器里
+const PIN = '2468'; // 走查专用测试密码,只存在于本次运行的临时浏览器里
 mkdirSync(OUT, { recursive: true });
 
 const errors = [];
 const log = (...a) => console.log('·', ...a);
 let shotN = 0;
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--no-sandbox', '--lang=zh-CN'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--no-sandbox', '--lang=zh-CN', '--autoplay-policy=no-user-gesture-required'] });
 
 // 应用只在每天 7:00-21:00 开放:选一个此刻是中午的时区,保证任何时间运行都能进入地图
 function middayZone() {
   let off = (12 - new Date().getUTCHours() + 24) % 24;
   if (off > 12) off -= 24;
   return off >= 0 ? `Etc/GMT-${off}` : `Etc/GMT+${-off}`;
+}
+
+// 在页面里读题并算出答案(只覆盖走查会用到的题型;算不出时退回第一个选项)
+function solveDom() {
+  const q = document.querySelector('#qbox');
+  if (!q) return null;
+  const stemEl = q.querySelector('.stem');
+  if (!stemEl) return null;
+  const stem = stemEl.textContent.trim();
+  const round = (v) => Math.round(v * 10000) / 10000;
+  const toNum = (t) => {
+    const n = parseFloat(String(t).replace(/[\s,，]/g, ''));
+    return Number.isFinite(n) ? n : null;
+  };
+  const calc = (expr) => {
+    const e = expr.replace(/×/g, '*').replace(/÷/g, '/').replace(/[^\d.+\-*/() ]/g, '');
+    if (!/\d/.test(e)) return null;
+    try {
+      const v = Function(`"use strict";return (${e});`)();
+      return Number.isFinite(v) ? round(v) : null;
+    } catch (_) {
+      return null;
+    }
+  };
+  const solve = (raw) => {
+    const s = raw.replace(/\s+/g, '').replace(/×/g, '*').replace(/÷/g, '/');
+    let m = s.match(/^([\d.+\-*/()]+)=\?$/);
+    if (m) return calc(m[1]);
+    m = s.match(/^\(\)\+([\d.]+)=([\d.]+),/);
+    if (m) return round(Number(m[2]) - Number(m[1]));
+    m = s.match(/^([\d.]+)-\(\)=([\d.]+),/);
+    if (m) return round(Number(m[1]) - Number(m[2]));
+    m = s.match(/^解方程:x\+([\d.]+)=([\d.]+),x=\?$/);
+    if (m) return round(Number(m[2]) - Number(m[1]));
+    m = s.match(/^解方程:([\d.]+)x=([\d.]+),x=\?$/);
+    if (m) return round(Number(m[2]) / Number(m[1]));
+    m = s.match(/^解方程:([\d.]+)x\+([\d.]+)=([\d.]+),x=\?$/);
+    if (m) return round((Number(m[3]) - Number(m[2])) / Number(m[1]));
+    m = s.match(/^解方程:([\d.]+)x-([\d.]+)=([\d.]+),x=\?$/);
+    if (m) return round((Number(m[3]) + Number(m[2])) / Number(m[1]));
+    m = s.match(/^解方程:([\d.]+)\(x\+([\d.]+)\)=([\d.]+),x=\?$/);
+    if (m) return round(Number(m[3]) / Number(m[1]) - Number(m[2]));
+    m = raw.match(/平行四边形的底是\s*([\d.]+)\s*厘米[,，]高是\s*([\d.]+)\s*厘米/);
+    if (m) return round(Number(m[1]) * Number(m[2]));
+    m = raw.match(/三角形的底是\s*([\d.]+)\s*米[,，]高是\s*([\d.]+)\s*米/);
+    if (m) return round((Number(m[1]) * Number(m[2])) / 2);
+    m = raw.match(/梯形的上底是\s*([\d.]+)\s*分米[,，]下底是\s*([\d.]+)\s*分米[,，]高是\s*([\d.]+)\s*分米/);
+    if (m) return round(((Number(m[1]) + Number(m[2])) * Number(m[3])) / 2);
+    m = raw.match(/有\s*(\d+)[^。]*?送给同学\s*(\d+)[^。]*?还剩/);
+    if (m) return Number(m[1]) - Number(m[2]);
+    return null;
+  };
+  const val = solve(stem);
+  const opts = [...q.querySelectorAll('.opt')].map((b, i) => ({ i, text: (b.querySelector('.opt-text') || b).textContent, ok: !b.disabled && !b.classList.contains('gone') })).filter((o) => o.ok);
+  if (opts.length) {
+    if (val !== null) {
+      const hit = opts.find((o) => {
+        const n = toNum(o.text);
+        return n !== null && Math.abs(n - val) < 1e-4;
+      });
+      if (hit) return { kind: 'choice', index: hit.i, solved: true };
+    }
+    return { kind: 'choice', index: opts[0].i, solved: false };
+  }
+  if (q.querySelector('.key:not([disabled])')) {
+    return { kind: 'input', value: val === null ? '1' : String(val), solved: val !== null };
+  }
+  return null;
 }
 
 async function run(viewport, label) {
@@ -34,8 +103,62 @@ async function run(viewport, label) {
   };
   const click = async (sel) => {
     await page.locator(sel).first().click();
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(160);
   };
+  const tag = `${label === '电脑' ? 'pc' : 'mb'}${Date.now().toString(36).slice(-5)}${Math.floor(Math.random() * 90 + 10)}`;
+
+  async function fight(maxSteps = 200) {
+    let misses = 0;
+    const missed = [];
+    for (let i = 0; i < maxSteps; i++) {
+      if (await page.locator('.result-hero').count()) {
+        if (missed.length) log(`  未解出示例:${missed.join(' | ')}`);
+        return { outcome: await page.locator('.result-hero').first().getAttribute('data-outcome'), misses };
+      }
+      if (!(await page.locator('.battle-wrap').count())) {
+        await page.waitForTimeout(200);
+        continue;
+      }
+      const go = page.locator('.why [data-act="go"]');
+      if (await go.count()) {
+        await go.first().click();
+        await page.waitForTimeout(380);
+        continue;
+      }
+      const why = page.locator('.why [data-act="w1"]');
+      if (await why.count()) {
+        await why.first().click();
+        await page.waitForTimeout(320);
+        continue;
+      }
+      const act = await page.evaluate(solveDom);
+      if (act) {
+        // 1 秒内连续作答会被当成乱点退回;走查里每题停 1.1 秒再答,模拟正常读题节奏
+        await page.waitForTimeout(1120);
+        const a = (await page.evaluate(solveDom)) || act;
+        if (!a.solved) {
+          misses += 1;
+          if (missed.length < 4) missed.push((await page.locator('#qbox .stem').first().textContent()) || '');
+        }
+        if (a.kind === 'choice') {
+          const loc = page.locator(`#qbox .opt[data-i="${a.index}"]`);
+          if ((await loc.count()) && (await loc.isEnabled())) await loc.click();
+        } else {
+          for (const ch of String(a.value)) {
+            const key = page.locator(`#qbox .key[data-k="${ch}"]`);
+            if (await key.count()) await key.click();
+          }
+          const ok = page.locator('#qbox [data-act="ok"]');
+          if ((await ok.count()) && (await ok.isEnabled())) await ok.click();
+        }
+        await page.waitForTimeout(380);
+        continue;
+      }
+      await page.waitForTimeout(220);
+    }
+    if (missed.length) log(`  未解出示例:${missed.join(' | ')}`);
+    return { outcome: null, misses };
+  }
 
   // ---------- 首次进入 ----------
   await page.goto(BASE);
@@ -46,6 +169,10 @@ async function run(viewport, label) {
   await page.check('#agree');
   await click('[data-act="next"]');
   await page.waitForSelector('[data-act="grade"]');
+  // 五个年级都要出现
+  for (const g of [1, 2, 3, 4, 5]) {
+    if (!(await page.locator(`[data-act="grade"][data-g="${g}"]`).count())) errors.push(`[${label}] 选年级缺少 ${g} 年级`);
+  }
   await shot('选年级');
   await click('[data-act="grade"][data-g="2"][data-t="上"]');
   await page.waitForSelector('.meet');
@@ -58,50 +185,20 @@ async function run(viewport, label) {
   await shot('选职业');
   await click('[data-act="cls"][data-c="sword"]');
   await page.waitForSelector('.hub');
-  // 关掉声音:无头浏览器里没有真正的朗读,流程不必等待
+  // 关掉语音朗读:无头浏览器里没有真正的朗读,流程不必等待
   await click('[data-act="voice"]');
   await shot('闯关地图');
-  for (const r of ['chn', 'eng', 'poem', 'math']) {
-    await click(`[data-act="region"][data-r="${r}"]`);
-  }
+  for (const r of ['chn', 'eng', 'poem', 'math']) await click(`[data-act="region"][data-r="${r}"]`);
 
-  // ---------- 一关完整战斗 ----------
-  async function fight(maxSteps = 80) {
-    for (let i = 0; i < maxSteps; i++) {
-      if (await page.locator('.result-hero').count()) return true;
-      const go = page.locator('.why [data-act="go"]');
-      if (await go.count()) {
-        await go.first().click();
-        continue;
-      }
-      const why = page.locator('.why [data-act="w1"]');
-      if (await why.count()) {
-        await why.first().click();
-        await page.waitForTimeout(200);
-        continue;
-      }
-      const opt = page.locator('.opt:not([disabled])');
-      if (await opt.count()) {
-        await opt.first().click();
-        await page.waitForTimeout(300);
-        continue;
-      }
-      const key = page.locator('.key');
-      if (await key.count()) {
-        await page.locator('.key[data-k="1"]').click();
-        await page.locator('[data-act="ok"]').click();
-        await page.waitForTimeout(300);
-        continue;
-      }
-      await page.waitForTimeout(400);
-    }
-    return false;
-  }
-  await click('[data-act="stage"]');
+  // ---------- 二年级上:一关完整战斗(尽量答对,验证胜利、星数与动画可完成) ----------
+  await click('.node.next [data-act="stage"]');
   await page.waitForSelector('.qcard .stem', { timeout: 15000 });
   await shot('战斗');
-  if (!(await fight())) errors.push(`[${label}] 第一关在限定步数内没有结束`);
-  await shot('结算');
+  let res = await fight();
+  log(`[${label}] 二年级第一关:${res.outcome},未解出 ${res.misses} 题`);
+  if (res.outcome !== 'win') errors.push(`[${label}] 二年级第一关没有获胜(${res.outcome})`);
+  await page.waitForTimeout(700);
+  await shot('通关结算');
   await click('[data-act="home"]');
   await page.waitForSelector('.hub');
 
@@ -109,23 +206,16 @@ async function run(viewport, label) {
   await click('[data-act="nav"][data-to="wrongbook"]');
   await page.waitForSelector('.kpis');
   await shot('逃跑名册');
-  if (await page.locator('[data-act="fight"]').count()) {
-    await click('[data-act="fight"]');
-    await page.waitForSelector('.qcard .stem', { timeout: 15000 });
-    if (!(await fight(30))) errors.push(`[${label}] 名册回访没有结束`);
-    await shot('名册回访结算');
-    await click('[data-act="home"]');
-  }
   await click('[data-act="nav"][data-to="shop"]');
   await shot('商城');
   for (const t of ['skin', 'home', 'wish', 'weapon']) await click(`[data-act="tab"][data-t="${t}"]`);
   await click('[data-act="nav"][data-to="chat"]');
   await page.fill('#chatin', '我最喜欢恐龙');
   await page.press('#chatin', 'Enter');
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(350);
   await shot('聊天');
 
-  // ---------- 家长端 ----------
+  // ---------- 家长端与二期云端能力 ----------
   await click('[data-act="parent"]');
   await page.fill('#pin', PIN);
   await page.press('#pin', 'Enter');
@@ -134,25 +224,63 @@ async function run(viewport, label) {
     await click(`[data-act="tab"][data-t="${t}"]`);
     await shot(`家长-${t}`);
   }
-  // 添加一个心愿、打开演示模式、切到五年级
-  await click('[data-act="tab"][data-t="wish"]');
-  await page.fill('#wt', '周末去科技馆');
-  await page.fill('#wp', '100');
-  await click('[data-act="wishadd"]');
+  await click('[data-act="tab"][data-t="cloud"]');
+  const hasCloud = await page.locator('[data-act="cloudmode"]').count();
+  if (!hasCloud) {
+    errors.push(`[${label}] 云端服务未连接,账号页没有出现登录/注册入口`);
+  } else {
+    await shot('家长-云端未登录');
+    await click('[data-act="cloudmode"][data-m="register"]');
+    await page.fill('#cu', `e2e_${tag}`);
+    await page.fill('#cp', 'Test12345');
+    await page.check('#cconsent');
+    await click('form[data-act="cregister"] button[type="submit"]');
+    await page.waitForSelector('.cloud-head', { timeout: 15000 });
+    await click('[data-act="cpush"]');
+    await page.waitForFunction(() => document.querySelector('.notice')?.textContent.includes('上传'), null, { timeout: 10000 });
+    await shot('家长-云端已登录');
+    // 打开自由提问开关并保存(已登录会自动上传存档到云端)
+    await click('[data-act="tab"][data-t="time"]');
+    await page.check('#fa');
+    await click('[data-act="savesw"]');
+    await page.waitForTimeout(700);
+    await shot('家长-功能开关');
+  }
+  await click('[data-act="tab"][data-t="data"]');
+  await click('[data-act="grade"][data-g="5"][data-t="上"]');
   await click('[data-act="tab"][data-t="time"]');
   await page.check('#fd');
   await click('[data-act="savesw"]');
-  await click('[data-act="tab"][data-t="data"]');
-  await click('[data-act="grade"][data-g="5"][data-t="上"]');
+  await page.waitForTimeout(700);
   await click('[data-act="back"]');
   await page.waitForSelector('.hub');
   await shot('五年级地图');
 
-  // ---------- 五年级:Boss 关(演示模式下已解锁) ----------
+  // ---------- 问墨老师(自由提问) ----------
+  if (await page.locator('.cta-ai').count()) {
+    await click('.cta-ai');
+    await page.waitForSelector('.tutor-page');
+    await shot('问墨老师');
+    await page.fill('#tutorIn', '为什么月亮会变形状?');
+    await page.press('#tutorIn', 'Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#tutorLog .msg.tutor:not(.typing)').length >= 2, null, { timeout: 10000 });
+    await shot('问墨老师-回答');
+    const quota = await page.locator('#tutorQuota').textContent();
+    log(`[${label}] 自由提问完成:${quota.trim()}`);
+    await click('[data-act="home"]');
+    await page.waitForSelector('.hub');
+  } else {
+    errors.push(`[${label}] 打开自由提问并同步后,地图没有出现“问墨老师”入口`);
+  }
+
+  // ---------- 五年级:Boss 战(演示模式下已解锁,验证三阶段与胜利) ----------
   await click('.node.boss [data-act="stage"]');
   await page.waitForSelector('.qcard .stem', { timeout: 15000 });
   await shot('Boss 战');
-  if (!(await fight(120))) errors.push(`[${label}] Boss 关在限定步数内没有结束`);
+  res = await fight(260);
+  log(`[${label}] 五年级 Boss 战:${res.outcome},未解出 ${res.misses} 题`);
+  if (res.outcome !== 'win') errors.push(`[${label}] 五年级 Boss 战没有通关(${res.outcome})`);
+  await page.waitForTimeout(700);
   await shot('Boss 结算');
   await ctx.close();
 }
