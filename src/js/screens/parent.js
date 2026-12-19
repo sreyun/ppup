@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { COURSES, COURSE_KEYS, courseOf } from '../content/index.js';
 import * as E from '../engine.js';
 import { CHARACTERS } from '../companion.js';
-import { hashPin, wipeSave, validateCloudSave, persist, flushSave } from '../state.js';
+import { hashPin, wipeSave, validateCloudSave, persist, flushSave, listChildren, getActiveChildId, setActiveChild } from '../state.js';
 import { listVoices, speak, stopSpeaking, setVoiceEnabled, voiceFor } from '../voice.js';
 import { setSfxEnabled } from '../sfx.js';
 import {
@@ -529,9 +529,17 @@ function renderIfOpen() {
 function render() {
   const s = ctx.save;
   const tab = ctx.parentTab;
+  const kids = listChildren();
+  const activeCid = getActiveChildId();
+  const kidBar = `<div class="parent-kids">
+    <span class="small muted">当前查看:</span>
+    ${kids.map((k) => `<button class="chip-btn sm ${k.id === activeCid ? 'on' : ''}" data-act="switchkid" data-id="${esc(k.id)}">${esc(k.nickname)} · ${k.grade}年级</button>`).join('')}
+    ${kids.length < 6 ? `<button class="chip-btn sm" data-act="addkid">${icon('plus', { size: 13 })}添加子女</button>` : ''}
+  </div>`;
   mount(
     `<div class="parent">
       <header class="parent-bar"><div class="parent-in"><div class="logo">${icon('user', { size: 20 })}<b>家长端</b><span class="muted small">${esc(s.profile.nickname)} · ${courseOf(s).fullLabel}</span></div><button class="btn secondary" data-act="back">${icon('back', { size: 16 })}返回孩子界面</button></div></header>
+      ${kidBar}
       <div class="parent-layout">
         <nav class="side-nav" aria-label="家长端菜单">${TABS.map(([k, v, ic]) => `<button class="side-item ${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}" ${tab === k ? 'aria-current="page"' : ''}>${icon(ic, { size: 18 })}${v}</button>`).join('')}</nav>
         <main class="parent-main"><h1>${TABS.find((x) => x[0] === tab)[1]}</h1>${BODIES[tab]()}</main>
@@ -547,6 +555,16 @@ function render() {
         ctx.session.closeReason = null;
         return go('hub');
       },
+      switchkid: (el) => {
+        const nextSave = setActiveChild(el.dataset.id, now());
+        if (!nextSave) return;
+        ctx.save = nextSave;
+        ctx.hubRegion = null;
+        ctx.session.greeted = false;
+        toast(`已切换到 ${nextSave.profile.nickname} 的档案`, 'ok');
+        render();
+      },
+      addkid: () => go('onboarding', { addChild: true }),
       tab: async (el) => {
         const next = el.dataset.t;
         ctx.parentTab = next;

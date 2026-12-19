@@ -3,7 +3,7 @@ import { ctx, go, register, now, store, band } from '../ctx.js';
 import { mount, esc, talk, scriptLine, appBar, appBarHandlers, stars, bar, modal, closeModal, toast, skinColor } from '../ui.js';
 import { sfx } from '../sfx.js';
 import { icon, REGION_ICON } from '../icons.js';
-import { portrait, heroArt, ring, regionScene } from '../art.js';
+import { portrait, heroArt, ring, sceneBackdrop } from '../art.js';
 import { courseOf, kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import { openingLine } from '../companion.js';
@@ -43,6 +43,14 @@ function parentNoteCard() {
   </section>`;
 }
 
+const REGION_STORY = {
+  math: '清晨的齿轮星盘正在旋转,数塔城里的每一座拱门都藏着奇妙的算理机关。',
+  chn: '微风拂过青翠竹林,墨香林的书卷精灵正捧着故事与字词等你来品读。',
+  eng: '海鸥掠过白蓝灯塔,彩虹港的远航帆船已经扬起风帆,用英语开启世界之旅!',
+  poem: '一轮明月映在湖心,诗仙阁的宫灯渐次亮起,穿越千年与古人同吟佳句。',
+  ext: '登上云海之巅的星光试炼塔,挑战数学思维拔尖与课外百科探究的巅峰荣耀!',
+};
+
 function heroCard(t) {
   const s = ctx.save;
   const cls = E.CLASSES[s.profile.classId];
@@ -50,7 +58,7 @@ function heroCard(t) {
   const wp = E.ITEMS.find((i) => i.id === s.equipped.weapon);
   const atk = E.heroAttack(s);
   return `<section class="panel hero-showcase">
-    <div class="hero-show-art">${heroArt(s.profile.classId, { skinColor: skinColor() })}</div>
+    <div class="hero-show-art">${portrait(s.profile.classId, 'happy', { skinColor: skinColor() })}</div>
     <div class="hero-show-info">
       <div class="hero-show-top">
         <b>${esc(cls.hero)} · ${esc(cls.name)}</b>
@@ -212,37 +220,44 @@ function render(first = false) {
   const cs = cloudSnapshot();
   const canAsk = !!((cs.config.ai || (cs.account && cs.account.activeModel)) && cs.loggedIn && s.settings.aiTutor);
   mount(
-    `${appBar('hub')}
-    <main class="page hub">
-      <aside class="hub-side">
-        ${heroCard(t)}
-        ${parentNoteCard()}
-        <section class="panel greet">
-          <div class="speaker-row"><div class="face-lg" data-face="tutor">${portrait('tutor', 'happy')}</div><div id="talk" class="talk" aria-live="polite"></div></div>
-        </section>
-        ${todayPanel()}
-        ${goalsPanel()}
-        ${due ? `<button class="panel cta-due" data-act="wb">${icon('book', { size: 20 })}<span><b>${due} 只逃跑的怪回来了</b><span class="small">现在去回访,连续答对两次就能永久赶走它</span></span>${icon('play', { size: 16 })}</button>` : ''}
-        ${canAsk ? `<button class="panel cta-ai" data-act="tutor">${icon('sparkle', { size: 20 })}<span><b>有不懂的?问墨老师</b><span class="small">自由提问已开启:墨老师会先给思路,不直接报答案</span></span>${icon('play', { size: 16 })}</button>` : ''}
-        <button class="btn ghost block" data-act="finish">${icon('clock', { size: 16 })}今天到这里</button>
-      </aside>
-      <section class="hub-main">
-        ${courseSummaryBar(content)}
-        <div class="region-tabs" role="tablist">${regionTabs(content, region)}</div>
-        <div class="region-card" style="--rc:${region.color}">
-          <div class="region-hero-banner" data-region="${region.id}">
-            <div class="region-banner-art" aria-hidden="true">${regionScene(region.id)}</div>
-            <div class="region-banner-overlay"></div>
-            <div class="region-head">
-              <div><div class="eyebrow">${esc(region.subject)} · ${esc(region.name)}</div><h2>${esc(region.chapter)}</h2>
-                <div class="region-sub">已通关 ${p.cleared}/${p.total} 关 · 获得 ${p.stars}/${p.maxStars} 颗星</div></div>
-              <div class="region-ring" title="本章知识点平均掌握度">${ring(p.mastery, { size: 58, color: '#ffd34d' })}<span>掌握度</span></div>
+    `<div class="stage-fullscreen hub-stage" style="--rc:${region.color}">
+      ${sceneBackdrop(region.id)}
+      <div class="stage-vignette"></div>
+      ${appBar('hub')}
+      <main class="page hub hub-world">
+        <aside class="hub-side">
+          ${heroCard(t)}
+          ${parentNoteCard()}
+          <section class="panel greet">
+            <div class="speaker-row"><div class="face-lg" data-face="tutor">${portrait('tutor', 'happy')}</div><div id="talk" class="talk" aria-live="polite"></div></div>
+          </section>
+          ${todayPanel()}
+          ${goalsPanel()}
+          ${due ? `<button class="panel cta-due" data-act="wb">${icon('book', { size: 20 })}<span><b>${due} 只逃跑的怪回来了</b><span class="small">现在去回访,连续答对两次就能永久赶走它</span></span>${icon('play', { size: 16 })}</button>` : ''}
+          ${canAsk ? `<button class="panel cta-ai" data-act="tutor">${icon('sparkle', { size: 20 })}<span><b>有不懂的?问墨老师</b><span class="small">自由提问已开启:墨老师会先给思路,不直接报答案</span></span>${icon('play', { size: 16 })}</button>` : ''}
+          <button class="btn glass block" data-act="finish">${icon('clock', { size: 16 })}今天到这里</button>
+        </aside>
+        <section class="hub-main">
+          ${courseSummaryBar(content)}
+          <div class="region-tabs" role="tablist">${regionTabs(content, region)}</div>
+          <div class="region-card world-panel" style="--rc:${region.color}">
+            <div class="region-hero-banner" data-region="${region.id}">
+              <div class="region-banner-overlay"></div>
+              <div class="region-head">
+                <div>
+                  <div class="eyebrow">${esc(region.subject)} · ${esc(region.name)}</div>
+                  <h2>${esc(region.chapter)}</h2>
+                  <div class="region-story">${esc(REGION_STORY[region.id] || '')}</div>
+                  <div class="region-sub">已通关 ${p.cleared}/${p.total} 关 · 获得 ${p.stars}/${p.maxStars} 颗星</div>
+                </div>
+                <div class="region-ring" title="本章知识点平均掌握度">${ring(p.mastery, { size: 58, color: '#ffd34d' })}<span>掌握度</span></div>
+              </div>
             </div>
+            <ol class="path">${stagePath(region)}</ol>
           </div>
-          <ol class="path">${stagePath(region)}</ol>
-        </div>
-      </section>
-    </main>`,
+        </section>
+      </main>
+    </div>`,
     {
       ...appBarHandlers,
       region: (el) => {

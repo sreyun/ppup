@@ -24,6 +24,9 @@ const TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
 };
 // 这些类型压缩收益明显(纯文本),其余(图片等)已经压过就不再压
@@ -197,6 +200,157 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     return s && typeof s === 'object' && !Array.isArray(s) && typeof s.version === 'number' && s.profile && typeof s.profile === 'object';
   }
 
+  // ---------- 多子女在线档案辅助 ----------
+  const MAX_CHILDREN = 6;
+  const ONLINE_WINDOW_MS = 5 * 60 * 1000;
+  const validChildId = (id) => /^[a-zA-Z0-9_-]{1,32}$/.test(String(id || ''));
+
+  // ---------- 全服在线排行榜 & 多人实时 KO 擂台 ----------
+  const arenaRooms = new Map(); // roomId -> { id, code, grade, status, createdAt, updatedAt, seed, players: [{ key, fid, childId, nickname, grade, classId, level, hp, score, combo, idx, finished, isBot }], emotes: [] }
+  const ARENA_EMOTES = ['加油!', '接招吧!', '你好厉害!', '一起进步!', '差点就赢了!', '握手言和!'];
+  const ARENA_ROOM_TTL = 15 * 60 * 1000;
+
+  function pruneArenaRooms(t) {
+    for (const [id, r] of arenaRooms) {
+      if (t - (r.updatedAt || r.createdAt) > ARENA_ROOM_TTL) arenaRooms.delete(id);
+    }
+  }
+
+  function makeRoomCode() {
+    for (let i = 0; i < 20; i++) {
+      const code = String(1000 + Math.floor(Math.random() * 9000));
+      if (![...arenaRooms.values()].some((r) => r.code === code && r.status === 'waiting')) return code;
+    }
+    return String(1000 + Math.floor(Math.random() * 9000));
+  }
+
+  function arenaPlayerView(p) {
+    return {
+      key: p.key,
+      nickname: p.nickname,
+      grade: p.grade,
+      classId: p.classId,
+      level: p.level,
+      hp: p.hp,
+      maxHp: 100,
+      score: p.score,
+      combo: p.combo,
+      idx: p.idx,
+      finished: !!p.finished,
+      isBot: !!p.isBot,
+    };
+  }
+
+  function arenaRoomView(r) {
+    return {
+      id: r.id,
+      code: r.code,
+      grade: r.grade,
+      status: r.status,
+      seed: r.seed,
+      totalQuestions: r.totalQuestions,
+      winnerKey: r.winnerKey || '',
+      players: r.players.map(arenaPlayerView),
+      emotes: r.emotes.slice(-12),
+      updatedAt: r.updatedAt,
+    };
+  }
+
+  function settleArenaRoom(r) {
+    if (r.status !== 'playing') return;
+    const [a, b] = r.players;
+    if (!a || !b) return;
+    const koA = a.hp <= 0;
+    const koB = b.hp <= 0;
+    const bothDone = a.finished && b.finished;
+    if (!koA && !koB && !bothDone) return;
+    r.status = 'finished';
+    if (koA && !koB) r.winnerKey = b.key;
+    else if (koB && !koA) r.winnerKey = a.key;
+    else if (a.hp !== b.hp) r.winnerKey = a.hp > b.hp ? a.key : b.key;
+    else if (a.score !== b.score) r.winnerKey = a.score > b.score ? a.key : b.key;
+    else r.winnerKey = 'draw';
+  }
+
+  async function buildLeaderboard(gradeFilter, t) {
+    const ids = await store.listFamilyIds();
+    const rows = [];
+    for (const fid of ids) {
+      const fam = await store.getFamily(fid);
+      if (!fam) continue;
+      const map = childrenMap(fam);
+      for (const entry of Object.values(map)) {
+        const sum = childSummary(entry, t);
+        if (gradeFilter && sum.grade !== gradeFilter) continue;
+        const ko = entry.ko || { wins: 0, matches: 0, points: 0 };
+        const rankScore = sum.stars * 10 + sum.level * 25 + (ko.points || 0) + sum.streak * 15;
+        rows.push({
+          playerKey: `${fid.slice(0, 8)}:${sum.id}`,
+          nickname: sum.nickname,
+          grade: sum.grade,
+          term: sum.term,
+          classId: sum.classId,
+          level: sum.level,
+          stars: sum.stars,
+          streak: sum.streak,
+          todayCorrect: sum.todayCorrect,
+          online: sum.online,
+          koWins: ko.wins || 0,
+          koMatches: ko.matches || 0,
+          koPoints: ko.points || 0,
+          rankScore,
+          cheers: sum.cheers.length,
+        });
+      }
+    }
+    rows.sort((a, b) => b.rankScore - a.rankScore || b.koWins - a.koWins || b.stars - a.stars);
+    return rows.slice(0, 50).map((r, i) => ({ rank: i + 1, ...r }));
+  }
+
+  function childrenMap(fam) {
+    const map = {};
+    if (fam && fam.children && typeof fam.children === 'object' && !Array.isArray(fam.children)) {
+      for (const [k, v] of Object.entries(fam.children)) {
+        if (validChildId(k) && v && v.save) map[k] = v;
+      }
+    }
+    // 兼容旧单子女存档:未建多子女映射时自动视为主子女 primary
+    if (Object.keys(map).length === 0 && fam && fam.save) {
+      map.primary = { id: 'primary', rev: fam.rev || 1, updatedAt: fam.saveUpdatedAt || fam.createdAt || 0, onlineAt: fam.saveUpdatedAt || 0, cheers: [], save: fam.save };
+    }
+    return map;
+  }
+
+  function childSummary(entry, t) {
+    const s = entry.save || {};
+    const p = s.profile || {};
+    const h = s.hero || {};
+    const w = s.wallet || {};
+    const d = s.daily || {};
+    const today = dayKey(t);
+    const sameDay = d.day === today;
+    const stagesCleared = Object.values(s.stages || {}).filter((x) => x && x.stars > 0).length;
+    const totalStars = Object.values(s.stages || {}).reduce((acc, x) => acc + ((x && Number(x.stars)) || 0), 0);
+    return {
+      id: entry.id,
+      nickname: String(p.nickname || '小守护者'),
+      grade: Number(p.grade) || 1,
+      term: String(p.term || '上'),
+      classId: String(p.classId || 'sword'),
+      level: Number(h.level) || 1,
+      gold: Number(w.gold) || 0,
+      stars: totalStars,
+      stagesCleared,
+      todayCorrect: sameDay ? Number(d.correct) || 0 : 0,
+      todayMinutes: sameDay ? Math.round(Number(d.minutes) || 0) : 0,
+      streak: (s.streak && Number(s.streak.days)) || 0,
+      rev: Number(entry.rev) || 0,
+      updatedAt: Number(entry.updatedAt) || 0,
+      online: !!(entry.onlineAt && t - entry.onlineAt <= ONLINE_WINDOW_MS),
+      cheers: Array.isArray(entry.cheers) ? entry.cheers.slice(-10) : [],
+    };
+  }
+
   const routes = {
     'GET /api/config': async () => ({ accounts: true, ai: !!ai, aiDaily, modelConfigs: true, persistent, version }),
 
@@ -275,12 +429,349 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       return { rev: next.rev, updatedAt: next.saveUpdatedAt };
     },
 
+    // ---------- 多子女在线档案与家庭共学 ----------
+    'GET /api/children': async (req) => {
+      const fam = await auth(req);
+      const t = now();
+      const map = childrenMap(fam);
+      const list = Object.values(map)
+        .map((e) => childSummary(e, t))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      return { children: list, maxChildren: MAX_CHILDREN, onlineCount: list.filter((c) => c.online).length };
+    },
+
+    'POST /api/children/pull': async (req) => {
+      const fam = await auth(req);
+      const b = await readBody(req);
+      const cid = String(b.childId || 'primary');
+      if (!validChildId(cid)) throw new HttpError(400, 'bad_child_id', '孩子编号格式不对');
+      const map = childrenMap(fam);
+      const entry = map[cid];
+      if (!entry) throw new HttpError(404, 'child_not_found', '云端找不到这位孩子的档案');
+      return { childId: cid, save: entry.save, rev: entry.rev, updatedAt: entry.updatedAt, cheers: entry.cheers || [] };
+    },
+
+    'PUT /api/children/save': async (req) => {
+      const fam = await auth(req);
+      if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '同步太频繁了');
+      const b = await readBody(req, MAX_SAVE_BODY);
+      const cid = String(b.childId || 'primary');
+      if (!validChildId(cid)) throw new HttpError(400, 'bad_child_id', '孩子编号格式不对');
+      if (!validSave(b.save)) throw new HttpError(400, 'bad_save', '存档格式不对');
+      let conflict = null;
+      let err = null;
+      const t = now();
+      const next = await store.updateFamily(fam.id, (cur) => {
+        const map = childrenMap(cur);
+        const existing = map[cid];
+        if (!existing && Object.keys(map).length >= MAX_CHILDREN) {
+          err = new HttpError(400, 'too_many_children', `一个家庭账号最多支持 ${MAX_CHILDREN} 位孩子档案`);
+          return null;
+        }
+        const curRev = existing ? existing.rev : 0;
+        if (!b.force && b.baseRev !== undefined && Number(b.baseRev) !== curRev) {
+          conflict = existing;
+          return null;
+        }
+        const updated = {
+          id: cid,
+          rev: curRev + 1,
+          updatedAt: t,
+          onlineAt: t,
+          cheers: existing && Array.isArray(existing.cheers) ? existing.cheers : [],
+          save: b.save,
+        };
+        const nextMap = { ...map, [cid]: updated };
+        // 保持与单子女 /api/save 的兼容:主档案或首位孩子同步回 fam.save
+        const syncRoot = cid === 'primary' || !cur.save;
+        return {
+          ...cur,
+          children: nextMap,
+          ...(syncRoot ? { save: b.save, rev: (cur.rev || 0) + 1, saveUpdatedAt: t } : {}),
+        };
+      });
+      if (err) throw err;
+      if (conflict) throw Object.assign(new HttpError(409, 'conflict', '云端有这位孩子更新的进度'), { extra: { rev: conflict.rev, updatedAt: conflict.updatedAt } });
+      if (!next) throw new HttpError(401, 'unauthorized', '账号已不存在');
+      const saved = next.children[cid];
+      return { childId: cid, rev: saved.rev, updatedAt: saved.updatedAt, summary: childSummary(saved, t) };
+    },
+
+    'POST /api/children/delete': async (req) => {
+      const fam = await auth(req);
+      if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '操作太频繁了');
+      const b = await readBody(req);
+      const cid = String(b.childId || '');
+      if (!validChildId(cid)) throw new HttpError(400, 'bad_child_id', '孩子编号格式不对');
+      let notFound = false;
+      const next = await store.updateFamily(fam.id, (cur) => {
+        const map = childrenMap(cur);
+        if (!map[cid]) {
+          notFound = true;
+          return null;
+        }
+        const nextMap = { ...map };
+        delete nextMap[cid];
+        const remaining = Object.values(nextMap);
+        return {
+          ...cur,
+          children: nextMap,
+          save: remaining.length ? remaining[0].save : null,
+          saveUpdatedAt: remaining.length ? remaining[0].updatedAt : 0,
+        };
+      });
+      if (notFound) throw new HttpError(404, 'child_not_found', '找不到这位孩子的档案');
+      if (!next) throw new HttpError(401, 'unauthorized', '账号已不存在');
+      return { deleted: true, childId: cid };
+    },
+
+    'POST /api/children/cheer': async (req) => {
+      const fam = await auth(req);
+      if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '点赞太快啦,休息一下');
+      const b = await readBody(req);
+      const cid = String(b.childId || '');
+      if (!validChildId(cid)) throw new HttpError(400, 'bad_child_id', '孩子编号格式不对');
+      const from = String(b.from || '家人').trim().slice(0, 12) || '家人';
+      let notFound = false;
+      const t = now();
+      const next = await store.updateFamily(fam.id, (cur) => {
+        const map = childrenMap(cur);
+        if (!map[cid]) {
+          notFound = true;
+          return null;
+        }
+        const prev = map[cid];
+        const cheers = [...(Array.isArray(prev.cheers) ? prev.cheers : []), { from, at: t }].slice(-20);
+        return { ...cur, children: { ...map, [cid]: { ...prev, cheers } } };
+      });
+      if (notFound) throw new HttpError(404, 'child_not_found', '找不到这位孩子的档案');
+      if (!next) throw new HttpError(401, 'unauthorized', '账号已不存在');
+      return { childId: cid, cheers: next.children[cid].cheers };
+    },
+
+    // ---------- 全服在线排行榜 & 多人实时 KO 擂台接口 ----------
+    'GET /api/arena/leaderboard': async (req) => {
+      const u = new URL(req.url, 'http://x');
+      const g = Number(u.searchParams.get('grade')) || 0;
+      const list = await buildLeaderboard(g >= 1 && g <= 5 ? g : 0, now());
+      return { leaderboard: list, grade: g, onlinePlayers: list.filter((x) => x.online).length };
+    },
+
+    'POST /api/arena/match': async (req) => {
+      const fam = await auth(req);
+      const t = now();
+      pruneArenaRooms(t);
+      const b = await readBody(req);
+      const cid = String(b.childId || 'primary');
+      if (!validChildId(cid)) throw new HttpError(400, 'bad_child_id', '孩子编号格式不对');
+      const map = childrenMap(fam);
+      const entry = map[cid];
+      const sum = entry ? childSummary(entry, t) : { id: cid, nickname: String(b.nickname || '小守护者').slice(0, 12), grade: Number(b.grade) || 3, classId: String(b.classId || 'sword'), level: 1 };
+      const playerKey = `${fam.id.slice(0, 8)}:${cid}`;
+      const me = { key: playerKey, fid: fam.id, childId: cid, nickname: sum.nickname, grade: sum.grade, classId: sum.classId, level: sum.level, hp: 100, score: 0, combo: 0, idx: 0, finished: false, isBot: false };
+
+      // 1. 按房间号加入好友房间
+      const code = String(b.code || '').trim();
+      if (code) {
+        const room = [...arenaRooms.values()].find((r) => r.code === code && r.status === 'waiting');
+        if (!room) throw new HttpError(404, 'room_not_found', '找不到这个房间号,或者房间已经开战啦');
+        if (room.players.some((p) => p.key === playerKey)) return { room: arenaRoomView(room), myKey: playerKey };
+        room.players.push(me);
+        room.status = 'playing';
+        room.updatedAt = t;
+        room.emotes.push({ from: me.nickname, text: '加入擂台,准备迎战!', at: t });
+        return { room: arenaRoomView(room), myKey: playerKey };
+      }
+
+      // 2. 自动匹配同年级正在等待的真人玩家(非仅开房模式)
+      if (!b.createOnly) {
+        const waiting = [...arenaRooms.values()].find(
+          (r) => r.status === 'waiting' && r.players.length === 1 && r.players[0].key !== playerKey && Math.abs(r.grade - sum.grade) <= 1,
+        );
+        if (waiting) {
+          waiting.players.push(me);
+          waiting.status = 'playing';
+          waiting.updatedAt = t;
+          waiting.emotes.push({ from: me.nickname, text: '匹配成功,一起切磋吧!', at: t });
+          return { room: arenaRoomView(waiting), myKey: playerKey };
+        }
+      }
+
+      // 3. 创建新房间(可立即开战影子对手,或发 4 位房间号邀请好友/兄妹加入)
+      const roomId = `r_${t.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const room = {
+        id: roomId,
+        code: makeRoomCode(),
+        grade: sum.grade,
+        status: b.instantBot ? 'playing' : 'waiting',
+        createdAt: t,
+        updatedAt: t,
+        seed: Math.floor(Math.random() * 1e9),
+        totalQuestions: 5,
+        winnerKey: '',
+        players: [me],
+        emotes: [{ from: me.nickname, text: '登上星光擂台!', at: t }],
+      };
+      if (b.instantBot) {
+        const bots = [
+          { nickname: '闪亮的星影', classId: 'sword' },
+          { nickname: '机灵的小海豚', classId: 'shield' },
+          { nickname: '认真的小猫头鹰', classId: 'medic' },
+        ];
+        const pick = bots[Math.floor(Math.random() * bots.length)];
+        room.players.push({
+          key: `bot:${roomId}`,
+          fid: '',
+          childId: '',
+          nickname: pick.nickname,
+          grade: sum.grade,
+          classId: pick.classId,
+          level: Math.max(1, sum.level),
+          hp: 100,
+          score: 0,
+          combo: 0,
+          idx: 0,
+          finished: false,
+          isBot: true,
+        });
+      }
+      arenaRooms.set(roomId, room);
+      return { room: arenaRoomView(room), myKey: playerKey };
+    },
+
+    'POST /api/arena/room/state': async (req) => {
+      await auth(req);
+      const t = now();
+      pruneArenaRooms(t);
+      const b = await readBody(req);
+      const room = arenaRooms.get(String(b.roomId || ''));
+      if (!room) throw new HttpError(404, 'room_not_found', '擂台房间已结束');
+      return { room: arenaRoomView(room) };
+    },
+
+    'POST /api/arena/room/start-bot': async (req) => {
+      const fam = await auth(req);
+      const t = now();
+      const b = await readBody(req);
+      const room = arenaRooms.get(String(b.roomId || ''));
+      if (!room) throw new HttpError(404, 'room_not_found', '擂台房间已结束');
+      if (room.status === 'waiting' && room.players.length === 1) {
+        const host = room.players[0];
+        if (host.fid !== fam.id) throw new HttpError(403, 'forbidden', '只有房主可以开启影子对手');
+        room.players.push({
+          key: `bot:${room.id}`,
+          fid: '',
+          childId: '',
+          nickname: '闪亮的星影',
+          grade: room.grade,
+          classId: host.classId === 'sword' ? 'shield' : 'sword',
+          level: host.level,
+          hp: 100,
+          score: 0,
+          combo: 0,
+          idx: 0,
+          finished: false,
+          isBot: true,
+        });
+        room.status = 'playing';
+        room.updatedAt = t;
+        room.emotes.push({ from: '闪亮的星影', text: '我来陪你切磋,接招吧!', at: t });
+      }
+      return { room: arenaRoomView(room) };
+    },
+
+    'POST /api/arena/room/answer': async (req) => {
+      const fam = await auth(req);
+      const t = now();
+      const b = await readBody(req);
+      const room = arenaRooms.get(String(b.roomId || ''));
+      if (!room) throw new HttpError(404, 'room_not_found', '擂台房间已结束');
+      const cid = String(b.childId || 'primary');
+      const playerKey = `${fam.id.slice(0, 8)}:${cid}`;
+      const me = room.players.find((p) => p.key === playerKey);
+      const foe = room.players.find((p) => p.key !== playerKey);
+      if (!me || !foe) throw new HttpError(400, 'not_in_room', '你不在这个擂台里');
+      if (room.status !== 'playing') return { room: arenaRoomView(room), dmg: 0, botDmg: 0 };
+
+      const correct = !!b.correct;
+      const fast = !!b.fast;
+      let dmg = 0;
+      let botDmg = 0;
+      me.idx = Math.min(room.totalQuestions, me.idx + 1);
+      if (correct) {
+        me.combo += 1;
+        dmg = 22 + (fast ? 6 : 0) + Math.min(12, (me.combo - 1) * 4);
+        me.score += dmg;
+        foe.hp = Math.max(0, foe.hp - dmg);
+      } else {
+        me.combo = 0;
+        me.hp = Math.max(0, me.hp - 12);
+      }
+      if (me.idx >= room.totalQuestions) me.finished = true;
+
+      // 如果是影子对手,同步结算这一回合对手的作答表现
+      if (foe.isBot && foe.hp > 0 && me.hp > 0) {
+        foe.idx = Math.min(room.totalQuestions, foe.idx + 1);
+        const botHit = ((room.seed + foe.idx * 37) % 10) < 7;
+        if (botHit) {
+          foe.combo += 1;
+          botDmg = 18 + Math.min(8, (foe.combo - 1) * 4);
+          foe.score += botDmg;
+          me.hp = Math.max(0, me.hp - botDmg);
+        } else {
+          foe.combo = 0;
+        }
+        if (foe.idx >= room.totalQuestions) foe.finished = true;
+      }
+
+      room.updatedAt = t;
+      settleArenaRoom(room);
+
+      // 对局结束时自动把 KO 战绩记入双方家庭档案,实时刷新全服排名
+      if (room.status === 'finished' && !room.recorded) {
+        room.recorded = true;
+        for (const p of room.players) {
+          if (p.isBot || !p.fid) continue;
+          const won = room.winnerKey === p.key;
+          const draw = room.winnerKey === 'draw';
+          const addPts = won ? 30 : draw ? 15 : 8;
+          await store.updateFamily(p.fid, (cur) => {
+            const m = childrenMap(cur);
+            const curEntry = m[p.childId];
+            if (!curEntry) return null;
+            const prevKo = curEntry.ko || { wins: 0, matches: 0, points: 0 };
+            const nextKo = { wins: prevKo.wins + (won ? 1 : 0), matches: prevKo.matches + 1, points: prevKo.points + addPts };
+            return { ...cur, children: { ...m, [p.childId]: { ...curEntry, onlineAt: t, ko: nextKo } } };
+          });
+        }
+      }
+      return { room: arenaRoomView(room), dmg, botDmg };
+    },
+
+    'POST /api/arena/room/emote': async (req) => {
+      const fam = await auth(req);
+      const t = now();
+      const b = await readBody(req);
+      const room = arenaRooms.get(String(b.roomId || ''));
+      if (!room) throw new HttpError(404, 'room_not_found', '擂台房间已结束');
+      const cid = String(b.childId || 'primary');
+      const playerKey = `${fam.id.slice(0, 8)}:${cid}`;
+      const me = room.players.find((p) => p.key === playerKey);
+      if (!me) throw new HttpError(403, 'not_in_room', '你不在这个擂台里');
+      const text = ARENA_EMOTES.includes(b.text) ? b.text : ARENA_EMOTES[0];
+      room.emotes.push({ from: me.nickname, text, at: t });
+      if (room.emotes.length > 20) room.emotes.splice(0, room.emotes.length - 20);
+      room.updatedAt = t;
+      return { room: arenaRoomView(room) };
+    },
+
     'POST /api/tutor/ask': async (req) => {
       const fam = await auth(req);
       if (!limits.tutor.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '问得太快啦,先想一想再问吧');
       const b = await readBody(req);
       const settings = (fam.save && fam.save.settings) || {};
-      if (settings.aiTutor !== true) throw new HttpError(403, 'ai_off', '家长还没有打开自由提问');
+      const anyChildAi = Object.values(childrenMap(fam)).some((c) => c && c.save && c.save.settings && c.save.settings.aiTutor === true);
+      if (settings.aiTutor !== true && !anyChildAi) throw new HttpError(403, 'ai_off', '家长还没有打开自由提问');
       const screened = screenQuestion(b.question);
       if (!screened.ok) return { blocked: true, reason: screened.reason, flag: screened.flag || null, answer: screened.reply };
       // 优先使用当前选中的自定义配置;未选择、配置异常或调用失败时回退到默认配置

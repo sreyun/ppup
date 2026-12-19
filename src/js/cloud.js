@@ -278,6 +278,74 @@ export async function testModelConnection(target, { persist = false } = {}) {
   return request('POST', '/api/model-configs/test', body, { timeout: 65000 });
 }
 
+// ---------- 多子女在线档案与家庭共学 ----------
+export async function listCloudChildren() {
+  const data = await request('GET', '/api/children');
+  return {
+    children: Array.isArray(data.children) ? data.children : [],
+    maxChildren: Number(data.maxChildren) || 6,
+    onlineCount: Number(data.onlineCount) || 0,
+  };
+}
+
+export async function pullChildSave(childId) {
+  const data = await request('POST', '/api/children/pull', { childId });
+  meta.childRevs = meta.childRevs || {};
+  meta.childRevs[childId] = Number(data.rev) || 0;
+  meta.lastPullAt = Date.now();
+  saveMeta();
+  return data;
+}
+
+export async function pushChildSave(childId, save, { baseRev, force = false } = {}) {
+  const knownRev = baseRev !== undefined ? baseRev : (meta.childRevs && meta.childRevs[childId]);
+  const payload = { childId, save, force: !!force };
+  if (knownRev !== undefined) payload.baseRev = knownRev;
+  const data = await request('PUT', '/api/children/save', payload);
+  meta.childRevs = meta.childRevs || {};
+  meta.childRevs[childId] = Number(data.rev) || 0;
+  meta.lastPushAt = Date.now();
+  saveMeta();
+  return data;
+}
+
+export async function deleteCloudChild(childId) {
+  const data = await request('POST', '/api/children/delete', { childId });
+  if (meta.childRevs) delete meta.childRevs[childId];
+  saveMeta();
+  return data;
+}
+
+export async function cheerCloudChild(childId, from) {
+  return request('POST', '/api/children/cheer', { childId, from });
+}
+
+// ---------- 在线星光排行榜 & 多人实时 KO 擂台 ----------
+export async function fetchLeaderboard(grade = 0) {
+  const qs = grade ? `?grade=${encodeURIComponent(grade)}` : '';
+  return request('GET', `/api/arena/leaderboard${qs}`, undefined, { auth: false });
+}
+
+export async function arenaMatch(payload) {
+  return request('POST', '/api/arena/match', payload);
+}
+
+export async function arenaRoomState(roomId) {
+  return request('POST', '/api/arena/room/state', { roomId });
+}
+
+export async function arenaStartBot(roomId) {
+  return request('POST', '/api/arena/room/start-bot', { roomId });
+}
+
+export async function arenaSubmitAnswer(payload) {
+  return request('POST', '/api/arena/room/answer', payload);
+}
+
+export async function arenaSendEmote(roomId, childId, text) {
+  return request('POST', '/api/arena/room/emote', { roomId, childId, text });
+}
+
 export function cloudErrorText(e) {
   if (!e) return '出了点小问题,请稍后再试';
   const map = {

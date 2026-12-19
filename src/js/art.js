@@ -110,8 +110,39 @@ function outfitFor(L, outfit) {
   };
 }
 
-// 头肩立绘(头像、导师与伙伴气泡使用)。表情随情境切换。
-export function portrait(id, emotion = 'happy', { skinColor } = {}) {
+const PORTRAIT_ASSETS = {
+  tutor: 'src/assets/char-tutor.jpg',
+  star: 'src/assets/char-star.jpg',
+  sword: 'src/assets/char-sword.jpg',
+  shield: 'src/assets/char-shield.jpg',
+  medic: 'src/assets/char-medic.jpg',
+};
+const SCENE_ASSETS = {
+  math: 'src/assets/scene-math.jpg',
+  chn: 'src/assets/scene-chn.jpg',
+  eng: 'src/assets/scene-eng.jpg',
+  poem: 'src/assets/scene-poem.jpg',
+  ext: 'src/assets/scene-ext.jpg',
+  review: 'src/assets/scene-ext.jpg',
+};
+
+// 拟真动态立绘(高清手绘写实角色 + 呼吸微动 + 说话声波 + 情绪光晕,完全符合严格 CSP)
+export function portrait(id, emotion = 'happy', { skinColor, svgOnly = false } = {}) {
+  const src = !svgOnly && PORTRAIT_ASSETS[id];
+  if (src) {
+    const label = CHARACTER_LABEL[id] || id;
+    const ringStyle = skinColor && skinColor !== 'default' ? ` style="--skin-ring:${skinColor}"` : '';
+    return `<div class="live-portrait lp-${id}" data-emotion="${emotion}"${ringStyle} role="img" aria-label="${label} ${emotion}">
+      <img class="lp-img" src="${src}" alt="${label}" decoding="async">
+      <span class="lp-sheen" aria-hidden="true"></span>
+      <span class="voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    </div>`;
+  }
+  return svgPortrait(id, emotion, { skinColor });
+}
+
+// 原始矢量头肩立绘(备用与离线回退)
+export function svgPortrait(id, emotion = 'happy', { skinColor } = {}) {
   const L = LOOKS[id] || LOOKS.star;
   const F = moods[emotion] || moods.happy;
   const out = outfitFor(L, skinColor || L.outfit);
@@ -494,7 +525,17 @@ function sceneExt(id) {
   </svg>`;
 }
 
+export function sceneBackdrop(id) {
+  const key = SCENE_ASSETS[id] ? id : 'ext';
+  const src = SCENE_ASSETS[key];
+  return `<div class="live-scene ls-${key}" data-region="${key}" aria-hidden="true">
+    <img class="ls-img" src="${src}" alt="" decoding="async">
+    <div class="ls-motes"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </div>`;
+}
+
 export function regionScene(id) {
+  if (SCENE_ASSETS[id]) return sceneBackdrop(id);
   if (id === 'math') return sceneMath(id);
   if (id === 'chn') return sceneChn(id);
   if (id === 'eng') return sceneEng(id);

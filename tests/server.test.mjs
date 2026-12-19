@@ -853,3 +853,112 @@ test('安全加固:路径穿越拦截、安全响应头、非对象 JSON、原�
   assert.equal(badRt.ok, false);
   assert.equal(badRt.error.code, 'invalid_config');
 });
+
+test('多子女在线档案:同家庭多设备独立同步不冲突、在线状态、加油赞与删除', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'ppup-kids-'));
+  const s = await startServer({ dataDir: d, env: { VERSION: 'kids', RATE_REGISTER: '100', RATE_LOGIN: '100' } });
+  const b = `http://127.0.0.1:${s.port}`;
+  try {
+    const token = await loginAs(b, 'family2kids');
+
+    // 大宝与二宝各自同步,互不冲突
+    const dabaoSave = { version: 1, profile: { nickname: '勇敢的小鹿', grade: 5, term: '上', classId: 'sword' }, hero: { level: 6, exp: 40 }, wallet: { gold: 320, tickets: 2 }, stages: { 'g5-m1': { stars: 3 } }, settings: { aiTutor: true } };
+    const erbaoSave = { version: 1, profile: { nickname: '快乐的小虎', grade: 2, term: '下', classId: 'medic' }, hero: { level: 2, exp: 10 }, wallet: { gold: 90, tickets: 0 }, stages: { 'g2b-m1': { stars: 2 } }, settings: { aiTutor: false } };
+
+    const r1 = await callApi(b, 'PUT', '/api/children/save', { childId: 'dabao', save: dabaoSave, baseRev: 0 }, token);
+    assert.equal(r1.status, 200);
+    assert.equal(r1.data.rev, 1);
+
+    const r2 = await callApi(b, 'PUT', '/api/children/save', { childId: 'erbao', save: erbaoSave, baseRev: 0 }, token);
+    assert.equal(r2.status, 200);
+    assert.equal(r2.data.rev, 1);
+
+    // 列表返回两位在线子女摘要
+    const listed = await callApi(b, 'GET', '/api/children', null, token);
+    assert.equal(listed.status, 200);
+    assert.equal(listed.data.children.length, 2);
+    assert.equal(listed.data.onlineCount, 2);
+
+    // 拉取指定子女档案
+    const pulled = await callApi(b, 'POST', '/api/children/pull', { childId: 'erbao' }, token);
+    assert.equal(pulled.status, 200);
+    assert.equal(pulled.data.save.profile.nickname, '快乐的小虎');
+    assert.equal(pulled.data.rev, 1);
+
+    // 同一子女基于旧版本号写入返回 409,另一子女不受影响
+    const conflict = await callApi(b, 'PUT', '/api/children/save', { childId: 'dabao', save: dabaoSave, baseRev: 0 }, token);
+    assert.equal(conflict.status, 409);
+    const r2Next = await callApi(b, 'PUT', '/api/children/save', { childId: 'erbao', save: erbaoSave, baseRev: 1 }, token);
+    assert.equal(r2Next.status, 200);
+    assert.equal(r2Next.data.rev, 2);
+
+    // 兄妹在线互发星光加油赞
+    const cheer = await callApi(b, 'POST', '/api/children/cheer', { childId: 'erbao', from: '勇敢的小鹿' }, token);
+    assert.equal(cheer.status, 200);
+    assert.equal(cheer.data.cheers.length, 1);
+    assert.equal(cheer.data.cheers[0].from, '勇敢的小鹿');
+
+    // 删除其中一位子女档案
+    const del = await callApi(b, 'POST', '/api/children/delete', { childId: 'erbao' }, token);
+    assert.equal(del.status, 200);
+    assert.equal(del.data.deleted, true);
+    const listedAfter = await callApi(b, 'GET', '/api/children', null, token);
+    assert.equal(listedAfter.data.children.length, 1);
+    assert.equal(listedAfter.data.children[0].id, 'dabao');
+  } finally {
+    await s.close();
+    await rm(d, { recursive: true, force: true });
+  }
+});
+
+test('全服星光排行榜与多人在线 KO 擂台:开房邀请、实时对战、互动表情与 KO 积分上榜', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'ppup-arena-'));
+  const s = await startServer({ dataDir: d, env: { VERSION: 'arena', RATE_REGISTER: '100', RATE_LOGIN: '100' } });
+  const b = `http://127.0.0.1:${s.port}`;
+  try {
+    const t1 = await loginAs(b, 'player1fam');
+    const t2 = await loginAs(b, 'player2fam');
+    const save1 = { version: 1, profile: { nickname: '勇敢的小鹿', grade: 3, term: '上', classId: 'sword' }, hero: { level: 3, exp: 0 }, wallet: { gold: 100, tickets: 0 }, stages: { 'g3-m1': { stars: 3 } }, settings: {} };
+    const save2 = { version: 1, profile: { nickname: '机灵的小虎', grade: 3, term: '上', classId: 'shield' }, hero: { level: 2, exp: 0 }, wallet: { gold: 80, tickets: 0 }, stages: {}, settings: {} };
+    await callApi(b, 'PUT', '/api/children/save', { childId: 'primary', save: save1, baseRev: 0 }, t1);
+    await callApi(b, 'PUT', '/api/children/save', { childId: 'primary', save: save2, baseRev: 0 }, t2);
+
+    // 玩家 1 创建房间,玩家 2 用 4 位房间号加入
+    const m1 = await callApi(b, 'POST', '/api/arena/match', { childId: 'primary', createOnly: true }, t1);
+    assert.equal(m1.status, 200);
+    assert.equal(m1.data.room.status, 'waiting');
+    const code = m1.data.room.code;
+
+    const m2 = await callApi(b, 'POST', '/api/arena/match', { childId: 'primary', code }, t2);
+    assert.equal(m2.status, 200);
+    assert.equal(m2.data.room.status, 'playing');
+    assert.equal(m2.data.room.players.length, 2);
+
+    // 发送互动表情
+    const em = await callApi(b, 'POST', '/api/arena/room/emote', { roomId: m1.data.room.id, childId: 'primary', text: '加油!' }, t1);
+    assert.equal(em.status, 200);
+    assert.ok(em.data.room.emotes.some((x) => x.text === '加油!'));
+
+    // 玩家 1 连续快速答对 4 题直接 KO 玩家 2
+    let lastRoom = m2.data.room;
+    for (let i = 0; i < 4; i++) {
+      const ans = await callApi(b, 'POST', '/api/arena/room/answer', { roomId: m1.data.room.id, childId: 'primary', correct: true, fast: true }, t1);
+      assert.equal(ans.status, 200);
+      lastRoom = ans.data.room;
+      if (lastRoom.status === 'finished') break;
+    }
+    assert.equal(lastRoom.status, 'finished');
+    assert.equal(lastRoom.winnerKey, m1.data.myKey);
+
+    // 排行榜实时反映两位玩家与 KO 胜场积分
+    const lb = await callApi(b, 'GET', '/api/arena/leaderboard?grade=3', null);
+    assert.equal(lb.status, 200);
+    assert.equal(lb.data.leaderboard.length, 2);
+    assert.equal(lb.data.leaderboard[0].nickname, '勇敢的小鹿');
+    assert.equal(lb.data.leaderboard[0].koWins, 1);
+    assert.equal(lb.data.leaderboard[0].koPoints, 30);
+  } finally {
+    await s.close();
+    await rm(d, { recursive: true, force: true });
+  }
+});

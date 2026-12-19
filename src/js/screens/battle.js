@@ -3,7 +3,7 @@
 import { ctx, go, register, now, store, band } from '../ctx.js';
 import { mount, bind, esc, toast, closeModal, talk, compose, scriptLine, sleep, confirmBox, skinColor } from '../ui.js';
 import { icon } from '../icons.js';
-import { portrait, heroArt, monsterSvg, regionScene, clockFace, shapeFigure, fractionFigure, itemsFigure, angleFigure, barsFigure } from '../art.js';
+import { portrait, heroArt, monsterSvg, sceneBackdrop, clockFace, shapeFigure, fractionFigure, itemsFigure, angleFigure, barsFigure } from '../art.js';
 import { kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import * as C from '../combat.js';
@@ -44,45 +44,63 @@ function start(stageId, reviewEntry) {
   });
 }
 
+function setQuestionOpen(open) {
+  const root = document.getElementById('battleRoot');
+  if (root) root.dataset.qOpen = open ? 'true' : 'false';
+  const peek = document.getElementById('qResumeBtn');
+  if (peek) peek.hidden = !!open || !(ctx.battle && ctx.battle.q);
+}
+
 function frame() {
   const b = ctx.battle;
   const s = ctx.save;
   const cls = E.CLASSES[s.profile.classId];
   mount(
-    `<div class="battle-wrap" style="--rc:${b.region.color}">
-      <header class="hud">
-        <button class="icon-btn" data-act="quit" aria-label="撤退" title="撤退回营地">${icon('back')}</button>
-        <div class="hud-title">
-          <span class="eyebrow">${esc(b.region.name)}${b.review ? ' · 名册回访' : ''}</span>
-          <b>${esc(b.stage.name)}</b>
-        </div>
-        <div class="hud-stats" id="status"></div>
-        <button class="icon-btn sfx-btn" data-act="sfx" aria-label="音效开关" title="战斗音效"></button>
-      </header>
-      <section class="arena ${b.isBoss ? 'boss-arena' : ''}" id="arena" data-region="${b.region.id}" aria-label="战斗场景">
-        <div class="scene-layer">${regionScene(b.region.id)}</div>
+    `<div class="battle-fullscreen" id="battleRoot" data-q-open="false" style="--rc:${b.region.color}">
+      <section class="arena full-arena ${b.isBoss ? 'boss-arena' : ''}" id="arena" data-region="${b.region.id}" aria-label="战斗场景">
+        <div class="scene-layer">${sceneBackdrop(b.region.id)}</div>
         <div class="arena-vignette" aria-hidden="true"></div>
+        <header class="hud hud-float">
+          <button class="icon-btn glass-btn" data-act="quit" aria-label="撤退" title="撤退回营地">${icon('back')}</button>
+          <div class="hud-title">
+            <span class="eyebrow">${esc(b.region.name)}${b.review ? ' · 名册回访' : ''}</span>
+            <b>${esc(b.stage.name)}</b>
+          </div>
+          <div class="hud-stats" id="status"></div>
+          <button class="icon-btn glass-btn sfx-btn" data-act="sfx" aria-label="音效开关" title="战斗音效"></button>
+        </header>
         <div class="turn-badge" id="turn"></div>
-        <div class="fighter hero-side">
-          <div class="unit-tag hero-tag"><b>${esc(cls.hero)}</b><span>${esc(cls.name)}</span></div>
-          <div class="hero-wrap" id="hero" data-face="${s.profile.classId}">${heroArt(s.profile.classId, { skinColor: skinColor() })}</div>
-          <div class="ground-shadow" aria-hidden="true"></div>
+        <div class="arena-stage">
+          <div class="fighter hero-side">
+            <div class="unit-tag hero-tag"><span class="unit-mini-face">${portrait(s.profile.classId, 'proud', { skinColor: skinColor() })}</span><b>${esc(cls.hero)}</b><span>${esc(cls.name)}</span></div>
+            <div class="hero-wrap" id="hero" data-face="${s.profile.classId}">${heroArt(s.profile.classId, { skinColor: skinColor() })}</div>
+            <div class="ground-shadow" aria-hidden="true"></div>
+          </div>
+          <div class="fighter foe-side" id="foe"></div>
         </div>
-        <div class="fighter foe-side" id="foe"></div>
         <div class="fx-layer" id="fx" aria-hidden="true"></div>
         <div class="callout" id="callout" aria-live="polite"></div>
         <div class="phase-banner" id="phaseBanner" aria-live="polite"></div>
       </section>
-      <section class="battle-talk">
-        <div class="face-md buddy-face" data-face="star">${portrait('star', 'happy')}</div>
-        <div id="talk" class="talk" aria-live="polite"></div>
-      </section>
-      <section class="tutor-panel" id="tutor" aria-live="polite" hidden>
-        <div class="face-md" data-face="tutor">${portrait('tutor', 'think')}</div>
-        <div class="tutor-body"><div class="who">墨老师</div><div class="text" id="tutorText"></div></div>
-      </section>
-      <section class="qcard" id="qbox"></section>
-      <section class="dock" id="skills"></section>
+
+      <div class="battle-bottom-chrome">
+        <section class="battle-talk battle-talk-float">
+          <div class="face-md buddy-face" data-face="star">${portrait('star', 'happy')}</div>
+          <div id="talk" class="talk" aria-live="polite"></div>
+          <button class="btn primary sm q-resume-btn" id="qResumeBtn" data-act="qopen" hidden>${icon('book', { size: 15 })}回到题目</button>
+        </section>
+        <section class="dock dock-float" id="skills"></section>
+      </div>
+
+      <div class="q-modal-backdrop" id="qModal" role="dialog" aria-label="答题弹窗">
+        <div class="q-modal-sheet">
+          <section class="tutor-panel" id="tutor" aria-live="polite" hidden>
+            <div class="face-md" data-face="tutor">${portrait('tutor', 'think')}</div>
+            <div class="tutor-body"><div class="who">墨老师</div><div class="text" id="tutorText"></div></div>
+          </section>
+          <section class="qcard qcard-modal" id="qbox"></section>
+        </div>
+      </div>
     </div>`,
     {
       quit: async () => {
@@ -101,6 +119,8 @@ function frame() {
         renderSfxButton();
         toast(s2.settings.sfx ? '战斗音效已打开' : '战斗音效已关闭');
       },
+      qopen: () => setQuestionOpen(true),
+      qpeek: () => setQuestionOpen(false),
     },
   );
   renderSfxButton();
@@ -361,6 +381,7 @@ function next() {
   b.typed = '';
   b.multiSel = [];
   renderQuestion();
+  setQuestionOpen(true);
   renderSkills();
   renderTurn();
   clearTimeout(b.idleTimer);
@@ -430,12 +451,16 @@ function renderQuestion() {
          .join('')}</div>
        <div class="input-actions"><button class="btn primary key-ok" data-act="ok">${icon('check', { size: 18 })}确定</button><span class="key-hint">键盘输入数字,回车确定</span></div>`;
   el.innerHTML = `<div class="q-meta"><div class="q-meta-l"><span class="kp">${esc(kpName(q.kp))}</span><span class="diff" aria-label="难度 ${q.difficulty} 星">${diff}</span>${tags}</div>
-      <button class="icon-btn sm" data-act="read" aria-label="读题" title="读题">${icon('speaker', { size: 18 })}</button></div>
+      <div class="q-meta-r">
+        <button class="btn ghost sm" type="button" data-act="peek" title="暂时收起题目弹窗查看全屏战场">${icon('eye', { size: 15 })}看战场</button>
+        <button class="icon-btn sm" data-act="read" aria-label="读题" title="读题">${icon('speaker', { size: 18 })}</button>
+      </div></div>
     ${q.passage ? `<div class="passage storybook"><div class="passage-head"><span>${icon('book', { size: 14 })}阅读短文</span><button class="btn ghost sm" type="button" data-act="read">${icon('speaker', { size: 14 })}听示范朗读</button></div><div class="passage-body">${esc(q.passage)}</div></div>` : ''}
     <div class="q-main">${figureHtml(q)}<div class="stem">${esc(q.stem)}</div></div>
     ${body}`;
   bind(el, {
     read: () => readQuestion(),
+    peek: () => setQuestionOpen(false),
     opt: (btn) => {
       if (btn.disabled) return;
       if (q.type === 'multi') toggleMulti(btn);
@@ -606,7 +631,8 @@ async function onCorrect(given, t) {
   const m = C.activeMonster(b);
   const killed = events.includes('monster_defeated');
 
-  // 1. 英雄出招、命中、伤害数字与血条变化
+  // 1. 立即收起题目弹窗,全屏无遮挡呈现英雄出招、刀光特效与血条变化
+  setQuestionOpen(false);
   await playAttack(hit);
   if (!alive(b)) return;
   renderFoe({ hit: !killed, defeated: killed });
@@ -785,6 +811,7 @@ async function playPhaseBanner(phase, b) {
 async function askWhy() {
   const b = ctx.battle;
   if (!alive(b)) return;
+  setQuestionOpen(true);
   await tutorSay(say(ctx.save, 'tutor', 'ask_why', {}, now()));
   if (!alive(b)) return;
   const el = document.getElementById('qbox');
@@ -833,10 +860,12 @@ async function onWrong(given, t) {
     return;
   }
 
-  // 第二次仍答错:护盾/坚守/掉血 → 分步讲解 → 逃跑或 Boss 反击 → 记入名册
+  // 第二次仍答错:收起弹窗全屏演出怪物反击/护盾格挡 → 再弹出分步讲解与“我明白了”
   const res = C.resolveSecondWrong(b, s, { given, now: t });
+  setQuestionOpen(false);
   await playEnemyAttack(res.block);
   if (!alive(b)) return;
+  setQuestionOpen(true);
   renderStatus();
   showAnswer();
   renderSkills();

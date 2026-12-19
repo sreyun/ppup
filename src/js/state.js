@@ -3,13 +3,71 @@ import { SAVE_VERSION, decayMastery, ensureDaily } from './engine.js';
 import { HOUR } from './util.js';
 
 const KEY = 'ppup.save.v1';
+const CHILDREN_KEY = 'ppup.children.v1';
+const ACTIVE_KEY = 'ppup.activeChild.v1';
 const FLUSH_MS = 400;
 let pendingSave = null;
 let flushTimer = null;
 
+function readChildrenStore() {
+  try {
+    const raw = localStorage.getItem(CHILDREN_KEY);
+    const obj = raw ? JSON.parse(raw) : null;
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) return obj;
+  } catch (_) {}
+  return {};
+}
+
+function writeChildrenStore(map) {
+  try {
+    localStorage.setItem(CHILDREN_KEY, JSON.stringify(map));
+  } catch (_) {}
+}
+
+export function getActiveChildId() {
+  try {
+    return localStorage.getItem(ACTIVE_KEY) || 'primary';
+  } catch (_) {
+    return 'primary';
+  }
+}
+
+function setActiveChildIdRaw(id) {
+  try {
+    localStorage.setItem(ACTIVE_KEY, id);
+  } catch (_) {}
+}
+
+export function newChildId() {
+  return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function ensureMigrated() {
+  const map = readChildrenStore();
+  if (Object.keys(map).length > 0) return map;
+  try {
+    const legacyRaw = localStorage.getItem(KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw);
+      if (legacy && legacy.version === SAVE_VERSION) {
+        map.primary = legacy;
+        writeChildrenStore(map);
+        setActiveChildIdRaw('primary');
+      }
+    }
+  } catch (_) {}
+  return map;
+}
+
 function writeNow(save) {
   try {
+    const id = (save && save.childId) || getActiveChildId() || 'primary';
+    if (save && !save.childId) save.childId = id;
     localStorage.setItem(KEY, JSON.stringify(save));
+    const map = readChildrenStore();
+    map[id] = save;
+    writeChildrenStore(map);
+    setActiveChildIdRaw(id);
   } catch (_) {
     /* 存储已满或被禁用时忽略,下次再存 */
   }
@@ -48,10 +106,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
 export function loadSave(now) {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return null;
-    const s = JSON.parse(raw);
+    const map = ensureMigrated();
+    const activeId = getActiveChildId();
+    const s = map[activeId] || Object.values(map)[0] || null;
     if (!s || s.version !== SAVE_VERSION) return null;
+    const resolvedId = map[activeId] ? activeId : Object.keys(map)[0];
+    s.childId = s.childId || resolvedId;
+    setActiveChildIdRaw(s.childId);
     pruneAnswered(s, now);
     decayMastery(s, now);
     normalizeSave(s);
@@ -60,6 +121,88 @@ export function loadSave(now) {
   } catch (_) {
     return null;
   }
+}
+
+export function listChildren() {
+  const map = ensureMigrated();
+  return Object.entries(map)
+    .filter(([, s]) => s && s.version === SAVE_VERSION && s.profile)
+    .map(([id, s]) => childSummary(s, id))
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export function childSummary(s, id) {
+  const p = (s && s.profile) || {};
+  const h = (s && s.hero) || {};
+  const w = (s && s.wallet) || {};
+  const d = (s && s.daily) || {};
+  const stars = Object.values((s && s.stages) || {}).reduce((acc, x) => acc + ((x && Number(x.stars)) || 0), 0);
+  const stagesCleared = Object.values((s && s.stages) || {}).filter((x) => x && x.stars > 0).length;
+  return {
+    id: id || (s && s.childId) || 'primary',
+    nickname: p.nickname || '小守护者',
+    grade: Number(p.grade) || 1,
+    term: p.term || '上',
+    classId: p.classId || 'sword',
+    level: Number(h.level) || 1,
+    gold: Number(w.gold) || 0,
+    stars,
+    stagesCleared,
+    todayCorrect: Number(d.correct) || 0,
+    todayMinutes: Math.round(Number(d.minutes) || 0),
+    streak: (s && s.streak && Number(s.streak.days)) || 0,
+    updatedAt: (s && s.updatedAt) || 0,
+  };
+}
+
+export function setActiveChild(childId, now) {
+  flushSave();
+  const map = ensureMigrated();
+  const s = map[childId];
+  if (!s || s.version !== SAVE_VERSION) return null;
+  s.childId = childId;
+  setActiveChildIdRaw(childId);
+  pruneAnswered(s, now);
+  decayMastery(s, now);
+  normalizeSave(s);
+  ensureDaily(s, now);
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch (_) {}
+  return s;
+}
+
+export function upsertChild(save, childId) {
+  flushSave();
+  const id = childId || save.childId || newChildId();
+  save.childId = id;
+  normalizeSave(save);
+  const map = ensureMigrated();
+  map[id] = save;
+  writeChildrenStore(map);
+  setActiveChildIdRaw(id);
+  try {
+    localStorage.setItem(KEY, JSON.stringify(save));
+  } catch (_) {}
+  return id;
+}
+
+export function removeChild(childId) {
+  flushSave();
+  const map = ensureMigrated();
+  delete map[childId];
+  writeChildrenStore(map);
+  const keys = Object.keys(map);
+  if (keys.length) {
+    setActiveChildIdRaw(keys[0]);
+    try {
+      localStorage.setItem(KEY, JSON.stringify(map[keys[0]]));
+    } catch (_) {}
+  } else {
+    localStorage.removeItem(KEY);
+    localStorage.removeItem(ACTIVE_KEY);
+  }
+  return keys[0] || null;
 }
 
 // 兼容早期版本存档:补齐后来新增的设置与字段,避免旧存档打开后缺字段报错
@@ -119,6 +262,8 @@ export function wipeSave() {
     flushTimer = null;
   }
   localStorage.removeItem(KEY);
+  localStorage.removeItem(CHILDREN_KEY);
+  localStorage.removeItem(ACTIVE_KEY);
 }
 
 // 只保留 48 小时内的作答时间,用于“24 小时内重复答对不再发奖励”

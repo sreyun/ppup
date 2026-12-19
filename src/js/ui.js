@@ -239,6 +239,7 @@ export function skinColor() {
 // 顶部导航栏:身份与等级、主导航、货币、声音与家长入口
 const NAV = [
   ['hub', '闯关地图', 'map'],
+  ['arena', '星光擂台', 'trophy'],
   ['wrongbook', '逃跑名册', 'book'],
   ['shop', '商城', 'bag'],
   ['chat', '和小星聊聊', 'chat'],
@@ -270,6 +271,7 @@ export function appBar(active) {
       <div class="wallet">
         <span class="chip gold" title="金币">${icon('coin', { size: 16 })}${s.wallet.gold}</span>
         <span class="chip ticket" title="星愿券">${icon('ticket', { size: 16 })}${s.wallet.tickets}</span>
+        <button class="icon-btn" data-act="profiles" title="家庭大厅(切换多子女)" aria-label="家庭成员切换">${icon('star')}</button>
         <button class="icon-btn" data-act="voice" title="${s.settings.voice ? '关闭声音' : '打开声音'}" aria-label="声音开关" aria-pressed="${s.settings.voice ? 'true' : 'false'}">${icon(s.settings.voice ? 'speaker' : 'mute')}</button>
         <button class="icon-btn" data-act="parent" title="家长" aria-label="家长">${icon('user')}</button>
       </div>
@@ -279,6 +281,7 @@ export function appBar(active) {
 
 export const appBarHandlers = {
   nav: (el) => go(el.dataset.to),
+  profiles: () => go('profiles'),
   voice: (el) => {
     const s = ctx.save;
     s.settings.voice = !s.settings.voice;

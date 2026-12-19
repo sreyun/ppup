@@ -5,10 +5,12 @@ import { portrait } from './art.js';
 import { say } from './companion.js';
 import { setVoiceEnabled, speechSupported } from './voice.js';
 import { setSfxEnabled } from './sfx.js';
-import { loadSave } from './state.js';
+import { loadSave, listChildren } from './state.js';
 import * as E from './engine.js';
 import './screens/onboarding.js';
+import './screens/profiles.js';
 import './screens/hub.js';
+import './screens/arena.js';
 import './screens/battle.js';
 import './screens/result.js';
 import './screens/wrongbook.js';
@@ -77,6 +79,7 @@ function boot() {
   if (!ctx.save) return go('onboarding');
   setVoiceEnabled(ctx.save.settings.voice);
   setSfxEnabled(ctx.save.settings.sfx);
+  if (listChildren().length > 1) return go('profiles');
   return go('hub', true);
 }
 
