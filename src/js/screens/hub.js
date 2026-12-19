@@ -53,20 +53,23 @@ const REGION_STORY = {
 
 function heroCard(t) {
   const s = ctx.save;
-  const cls = E.CLASSES[s.profile.classId];
+  const cls = E.CLASSES[s.profile.classId] || E.CLASSES.sword;
   const canSwitch = E.canSwitchClass(s, t);
-  const wp = E.ITEMS.find((i) => i.id === s.equipped.weapon);
+  const wp = E.equippedWeapon(s);
   const atk = E.heroAttack(s);
+  const gender = E.heroGender(s);
+  const hName = E.heroNameOf(s);
+  const home = E.homeSummary(s);
   return `<section class="panel hero-showcase">
-    <div class="hero-show-art">${portrait(s.profile.classId, 'happy', { skinColor: skinColor() })}</div>
+    <div class="hero-show-art">${portrait(s.profile.classId, 'happy', { skinColor: skinColor(), gender })}</div>
     <div class="hero-show-info">
       <div class="hero-show-top">
-        <b>${esc(cls.hero)} · ${esc(cls.name)}</b>
+        <b>${esc(hName)} · ${esc(cls.name)}</b>
         <span class="tag accent">Lv.${s.hero.level}</span>
       </div>
-      <div class="muted small">攻击力 ${atk}${wp ? ` · ${esc(wp.name)}` : ''}</div>
+      <div class="muted small">攻击力 ${atk}${wp ? ` · ${esc(wp.name)}` : ''}${home.allExpPct ? ` · 小屋+${home.allExpPct}%经验` : ''}</div>
       <div class="hero-show-skill">${icon('sparkle', { size: 13 })}<span>招牌:${esc(cls.skill.name)}</span></div>
-      <button class="btn ghost sm hero-switch-btn" data-act="switchcls" title="${canSwitch ? '今天可免费换一次职业' : '今天已换过职业,明天可再换'}">${icon('refresh', { size: 14 })}${canSwitch ? '每日免费换职业' : '今日已换职业'}</button>
+      <button class="btn ghost sm hero-switch-btn" data-act="switchcls" title="切换形象性别或每日免费换一次职业">${icon('refresh', { size: 14 })}${canSwitch ? '换形象 / 换职业' : '切换形象(今日已换职)'}</button>
     </div>
   </section>`;
 }
@@ -75,24 +78,39 @@ function openClassSwitchModal() {
   const s = ctx.save;
   const t = now();
   const canSwitch = E.canSwitchClass(s, t);
+  const gender = E.heroGender(s);
   const cards = Object.values(E.CLASSES)
     .map((c) => {
       const cur = c.id === s.profile.classId;
+      const hName = gender === 'boy' ? c.heroBoy || c.hero : c.heroGirl || c.hero;
       return `<button class="class-card ${cur ? 'on' : ''}" data-act="pickcls" data-c="${c.id}" ${cur || !canSwitch ? 'disabled' : ''}>
-        <div class="face-lg">${portrait(c.id, 'proud')}</div>
+        <div class="face-lg">${portrait(c.id, 'proud', { gender })}</div>
         <b>${c.name}${cur ? ' (当前)' : ''}</b>
-        <span class="muted small">${c.hero} · 适合${c.style}</span>
-        <div class="class-rule"><span class="tag">被动</span>${esc(c.passive)}</div>
-        <div class="class-rule"><span class="tag accent">招牌</span>${c.skill.name}:${esc(c.skill.desc)}</div>
+        <span class="muted small">${hName} · 适合${c.style}</span>
+        <div class="class-rule"><span class="tag">被动</span><span>${esc(c.passive)}</span></div>
+        <div class="class-rule"><span class="tag accent">招牌</span><span>${c.skill.name}:${esc(c.skill.desc)}</span></div>
       </button>`;
     })
     .join('');
   modal(
-    `<h3>切换职业</h3>
-     <p class="muted small">${canSwitch ? '三种职业一样强,只改变战斗方式。今天可以免费切换一次。' : '今天已经切换过职业啦,明天可以再免费切换。'}</p>
-     <div class="class-grid">${cards}</div>
+    `<div class="class-step-head">
+       <div><h3>切换形象与职业</h3><p class="muted small">${canSwitch ? '形象性别可随时免费切换;5 大职业每天可免费换一次。' : '形象性别可随时切换;今天已换过职业,明天可再换职业。'}</p></div>
+       <div class="seg gender-seg">
+         <button type="button" class="seg-btn ${gender === 'girl' ? 'on' : ''}" data-act="pickgender" data-g="girl">元气女生</button>
+         <button type="button" class="seg-btn ${gender === 'boy' ? 'on' : ''}" data-act="pickgender" data-g="boy">阳光男生</button>
+       </div>
+     </div>
+     <div class="class-grid class-grid-5">${cards}</div>
      <div class="btns end"><button class="btn ghost" data-act="close">关闭</button></div>`,
     {
+      pickgender: (el) => {
+        if (E.setHeroGender(s, el.dataset.g)) {
+          store();
+          toast(el.dataset.g === 'boy' ? '已切换为阳光男生形象!' : '已切换为元气女生形象!', 'ok');
+          openClassSwitchModal();
+          render();
+        }
+      },
       pickcls: (el) => {
         try {
           if (E.switchClass(s, el.dataset.c, now())) {

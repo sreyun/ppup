@@ -197,16 +197,24 @@ export function registerFastAnswer(b, now) {
   return b.fastStreak >= RAPID_TRIGGER;
 }
 
-// 伤害预览/计算:职业倍率 × 难度 × 连击 × 弱点 × Boss 三阶段护甲
+// 伤害预览/计算:职业倍率 × 难度 × 连击 × 弱点 × 武器学科共鸣 × 职业专精 × Boss 三阶段护甲
 export function damageFor(save, b, q, attemptNo) {
   const chase = b.classSkillOn === 'chase';
+  const insight = b.classSkillOn === 'insight';
   const combo = b.combo + (chase ? 2 : 0);
   let dmg = E.calcDamage(save, { attemptNo, difficulty: q.difficulty, combo });
+  const cid = save.profile.classId;
+  const regId = b.region ? b.region.id : '';
+  if (cid === 'mage' && q.difficulty >= 4) dmg = Math.round(dmg * 1.25);
+  if (cid === 'bard' && (regId === 'chn' || regId === 'eng' || regId === 'poem')) dmg = Math.round(dmg * 1.2);
+  if (insight) dmg = Math.round(dmg * 1.2);
+  const affinity = E.weaponAffinityMatch(save, regId);
+  if (affinity) dmg = Math.round(dmg * 1.15);
   const weakHit = !!b.weak.includes(q.kp);
   if (weakHit) dmg *= 2;
   const armored = !!(b.isBoss && b.bossPhase >= 3 && attemptNo > 1);
   if (armored) dmg = Math.round(dmg * 0.5);
-  return { dmg: Math.max(1, dmg), weakHit, armored, chase, combo };
+  return { dmg: Math.max(1, dmg), weakHit, armored, chase, insight, affinity, combo };
 }
 
 function addEvent(events, name) {
@@ -243,22 +251,30 @@ export function resolveCorrect(b, save, { viaVoice = false, counts = true, now }
     b.classSkillOn = null;
     addEvent(events, 'chase');
   }
+  if (hits.insight) {
+    b.classSkillOn = null;
+    addEvent(events, 'insight');
+  }
+  if (hits.affinity) addEvent(events, 'weapon_affinity');
   if (attemptNo > 1) b.assistCount += 1;
   b.correctCount += 1;
   b.maxCombo = Math.max(b.maxCombo, b.combo);
   if (attemptNo === 1) b.offset = E.nextOffset(b.offset, b);
-  b.insp = Math.min(100, b.insp + 20 + (b.combo > 0 && b.combo % 5 === 0 ? 10 : 0));
+  const mageBonus = s.profile.classId === 'mage' && b.combo > 0 && b.combo % 3 === 0 ? 10 : 0;
+  b.insp = Math.min(100, b.insp + 20 + (b.combo > 0 && b.combo % 5 === 0 ? 10 : 0) + mageBonus);
   if (s.profile.classId === 'shield' && b.combo > 0 && b.combo % 5 === 0 && b.shield < 2) {
     b.shield += 1;
     addEvent(events, 'shield_gain');
   }
 
-  // 掌握度与奖励(24 小时内重复答对不再发金币经验)
+  // 掌握度与奖励(24 小时内重复答对不再发金币经验;家园装饰带来轻度学习经验加成)
   if (counts) {
     E.applyMastery(s, q.kp, { correct: true, attemptNo, difficulty: q.difficulty }, t);
     if (!repeat) {
       const gold = E.addGold(s, E.goldForAnswer({ attemptNo, difficulty: q.difficulty }), '答对题目', t);
-      const exp = E.expForAnswer({ attemptNo, difficulty: q.difficulty });
+      const baseExp = E.expForAnswer({ attemptNo, difficulty: q.difficulty });
+      const expMult = E.homeExpMultiplier(s, b.region ? b.region.id : 'all');
+      const exp = Math.round(baseExp * expMult);
       b.gold += gold;
       b.exp += exp;
       const ups = E.addExp(s, exp);
@@ -337,7 +353,7 @@ export function resolveFirstWrong(b, save) {
   b.firstWrongs += 1;
   b.streakWrong += 1;
   b.streakRight = 0;
-  b.combo = save.profile.classId === 'sword' ? Math.floor(b.combo / 2) : 0;
+  b.combo = save.profile.classId === 'bard' ? b.combo : save.profile.classId === 'sword' ? Math.floor(b.combo / 2) : 0;
   b.offset = E.nextOffset(b.offset, b);
   b.lastEvents = events;
   return events;

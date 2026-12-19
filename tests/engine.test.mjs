@@ -332,3 +332,24 @@ test('商城图鉴:32 件收藏编号唯一,武器/皮肤/家园分布完整且�
     assert.ok(i.price > 0 && i.name && i.rarity && i.desc);
   }
 });
+
+test('5 大职业与性别切换、武器学科共鸣、家园经验加成联动', () => {
+  const s = fresh();
+  assert.equal(Object.keys(E.CLASSES).length, 5);
+  assert.equal(E.setHeroGender(s, 'boy'), true);
+  assert.equal(E.heroGender(s), 'boy');
+  assert.equal(E.heroNameOf(s), '星辰');
+
+  // 购买并装备数塔城共鸣武器「齿轮星盘刃」
+  E.addCurrency(s, 'gold', 1000, 'test', T0);
+  const inst = E.buyItem(s, 'w_compass', T0);
+  E.equipItem(s, inst.instanceId);
+  assert.ok(E.weaponAffinityMatch(s, 'math'));
+  assert.equal(E.weaponAffinityMatch(s, 'chn'), null);
+
+  // 购买家园装饰获得经验加成(最高 +20%)
+  E.buyItem(s, 'h_lamp', T0);
+  E.buyItem(s, 'h_shelf', T0);
+  assert.ok(E.homeExpMultiplier(s, 'chn') > 1.05);
+  assert.equal(E.homeSummary(s).count, 2);
+});

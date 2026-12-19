@@ -7,12 +7,15 @@ import { randInt, shuffle, clamp, dayKey, DAY, HOUR, newSeed } from './util.js';
 
 export const SAVE_VERSION = 1;
 
-// ---------------- 职业 ----------------
+// ---------------- 职业(5 大特色职业 + 性别/形象自由选择) ----------------
 export const CLASSES = {
   sword: {
     id: 'sword',
     name: '星剑士',
     hero: '红缨',
+    heroGirl: '红缨',
+    heroBoy: '星辰',
+    defaultGender: 'girl',
     style: '稳扎稳打,喜欢连对',
     passive: '连击:每连对一题伤害 +10%,最高 +50%;答错时连击减半而不清零',
     skill: { id: 'chase', name: '追光斩', cost: 50, desc: '下一题答对,连击层数直接 +2' },
@@ -21,6 +24,9 @@ export const CLASSES = {
     id: 'shield',
     name: '盾卫骑士',
     hero: '石磊',
+    heroGirl: '晨曦',
+    heroBoy: '石磊',
+    defaultGender: 'boy',
     style: '刚入门、容易紧张',
     passive: '护盾:开局自带 1 层护盾,抵消一次掉血;每连对 5 题回 1 层',
     skill: { id: 'guard', name: '坚守', cost: 40, desc: '本题答错也不掉血(但要听完讲解)' },
@@ -29,11 +35,56 @@ export const CLASSES = {
     id: 'medic',
     name: '灵药师',
     hero: '苏叶',
+    heroGirl: '苏叶',
+    heroBoy: '青岚',
+    defaultGender: 'girl',
     style: '细心,愿意订正',
     passive: '订正:提示后答对仍造成 80% 伤害(其他职业 50%);赶走逃跑的怪时回血',
     skill: { id: 'review', name: '复盘', cost: 40, desc: '回复 1 颗心' },
   },
+  mage: {
+    id: 'mage',
+    name: '星象法师',
+    hero: '星瑶',
+    heroGirl: '星瑶',
+    heroBoy: '凌霄',
+    defaultGender: 'girl',
+    style: '爱钻研难题、数学思维拔尖',
+    passive: '洞察:答对 4-5 星难题伤害 +25%;每连对 3 题额外 +10 灵感',
+    skill: { id: 'insight', name: '星语洞察', cost: 40, desc: '下一题伤害 +20% 并自动排除 1 个错项' },
+  },
+  bard: {
+    id: 'bard',
+    name: '诗韵乐师',
+    hero: '清音',
+    heroGirl: '清音',
+    heroBoy: '墨竹',
+    defaultGender: 'girl',
+    style: '喜爱语文、古诗词与课外阅读',
+    passive: '雅韵:语文/英语/古诗词伤害 +20%;首次答错连击不减半',
+    skill: { id: 'harmony', name: '妙音和鸣', cost: 45, desc: '回复 1 颗心并立即获得 +15 灵感' },
+  },
 };
+
+export function heroGender(save) {
+  const p = (save && save.profile) || {};
+  if (p.gender === 'boy' || p.gender === 'girl') return p.gender;
+  const cls = CLASSES[p.classId] || CLASSES.sword;
+  return cls.defaultGender || 'girl';
+}
+
+export function heroNameOf(save) {
+  const p = (save && save.profile) || {};
+  const cls = CLASSES[p.classId] || CLASSES.sword;
+  return heroGender(save) === 'boy' ? cls.heroBoy || cls.hero : cls.heroGirl || cls.hero;
+}
+
+export function setHeroGender(save, gender) {
+  if (!save || !save.profile) return false;
+  if (gender !== 'boy' && gender !== 'girl') return false;
+  save.profile.gender = gender;
+  return true;
+}
 
 // 每日可免费切换一次职业(策划案约定:职业只改变“怎么赢”,不改变强弱)
 export function canSwitchClass(save, now) {
@@ -76,14 +127,16 @@ export function ackParentNote(save, now) {
 }
 
 // ---------------- 存档 ----------------
-export function createSave({ grade, term = '上', nickname, classId, favorite, pinHash, now }) {
+export function createSave({ grade, term = '上', nickname, classId, gender, favorite, pinHash, now }) {
+  const cls = CLASSES[classId] || CLASSES.sword;
+  const g = gender === 'boy' || gender === 'girl' ? gender : cls.defaultGender || 'girl';
   return {
     version: SAVE_VERSION,
     createdAt: now,
     updatedAt: now,
     parent: { pinHash, consentAt: now },
     settings: { sessionMinutes: grade <= 2 ? 15 : 25, dailyMinutes: grade <= 2 ? 30 : 45, windowStart: 7, windowEnd: 21, voice: true, sfx: true, voiceChat: true, aiTutor: false, demoDue: false },
-    profile: { nickname, grade, term, classId },
+    profile: { nickname, grade, term, classId: cls.id, gender: g },
     hero: { level: 1, exp: 0 },
     wallet: { gold: 0, tickets: 0 },
     ledger: [],
@@ -611,45 +664,75 @@ export function variantFor(save, entry, rng, now) {
 }
 
 // ---------------- 商城(32 件精选学习激励收藏品:10 武器 · 10 皮肤 · 12 家园装饰) ----------------
+// 深度联动玩法:武器带专属斩击光效与学科区域共鸣(+15% 伤害);皮肤实时改变英雄外观与光环;家园装饰装扮星光小屋并带来轻度学习经验加成(最高 +20%)
 export const ITEMS = [
-  // 武器(10 件:按阶梯渐进成长,攻击 +1 至 +6)
-  { id: 'w_wood', kind: 'weapon', name: '木质练习剑', rarity: '普通', price: 80, atk: 1, color: '#a16207', icon: 'sword', desc: '攻击 +1 · 新手守护者的第一把木剑' },
-  { id: 'w_bamboo', kind: 'weapon', name: '青竹书卷剑', rarity: '普通', price: 120, atk: 1, color: '#15803d', icon: 'leaf', desc: '攻击 +1 · 墨香林翠竹削成,轻盈顺手' },
-  { id: 'w_iron', kind: 'weapon', name: '精钢细剑', rarity: '精良', price: 240, atk: 2, color: '#475569', icon: 'sword', desc: '攻击 +2 · 剑身清亮,稳扎稳打' },
-  { id: 'w_compass', kind: 'weapon', name: '齿轮星盘刃', rarity: '精良', price: 320, atk: 2, color: '#b45309', icon: 'target', desc: '攻击 +2 · 数塔城机关师锻造的算理之刃' },
-  { id: 'w_coral', kind: 'weapon', name: '彩虹珊瑚杖', rarity: '精良', price: 420, atk: 3, color: '#0284c7', icon: 'sparkle', desc: '攻击 +3 · 彩虹港海浪凝成的七彩魔杖' },
-  { id: 'w_star', kind: 'weapon', name: '星辉长剑', rarity: '稀有', price: 600, atk: 3, color: '#3b5bdb', icon: 'star', desc: '攻击 +3 · 挥动时洒下点点星尘' },
-  { id: 'w_moon', kind: 'weapon', name: '诗仙明月笔', rarity: '稀有', price: 750, atk: 4, color: '#6366f1', icon: 'scroll', desc: '攻击 +4 · 挥毫如剑,诗意流转' },
-  { id: 'w_aurora', kind: 'weapon', name: '极光破晓刃', rarity: '史诗', price: 1100, atk: 4, color: '#7c3aed', icon: 'bolt', desc: '攻击 +4 · 试炼塔极光淬炼的流光神刃' },
-  { id: 'w_prism', kind: 'weapon', name: '智慧棱镜圣杖', rarity: '史诗', price: 1500, atk: 5, color: '#0891b2', icon: 'eye', desc: '攻击 +5 · 折射五科星光的智者法杖' },
-  { id: 'w_cosmos', kind: 'weapon', name: '苍穹星河神剑', rarity: '传说', price: 2200, atk: 6, color: '#c026d3', icon: 'crown', desc: '攻击 +6 · 传说级星河圣剑,只属于坚持不懈的守护者' },
+  // 武器(10 件:按阶梯渐进成长,攻击 +1 至 +6,含专属战斗特效色与学科共鸣)
+  { id: 'w_wood', kind: 'weapon', name: '木质练习剑', rarity: '普通', price: 80, atk: 1, color: '#a16207', fxColor: '#f59f00', fxName: '晨木微光斩', regionAffinity: null, shape: 'sword', icon: 'sword', desc: '攻击 +1 · 新手守护者的第一把木剑' },
+  { id: 'w_bamboo', kind: 'weapon', name: '青竹书卷剑', rarity: '普通', price: 120, atk: 1, color: '#15803d', fxColor: '#40c057', fxName: '翠竹清风斩', regionAffinity: 'chn', shape: 'bamboo', icon: 'leaf', desc: '攻击 +1 · 墨香林共鸣(+15% 语文伤害)' },
+  { id: 'w_iron', kind: 'weapon', name: '精钢细剑', rarity: '精良', price: 240, atk: 2, color: '#475569', fxColor: '#94a3b8', fxName: '银辉破空斩', regionAffinity: null, shape: 'rapier', icon: 'sword', desc: '攻击 +2 · 剑身清亮,全科通用稳扎稳打' },
+  { id: 'w_compass', kind: 'weapon', name: '齿轮星盘刃', rarity: '精良', price: 320, atk: 2, color: '#b45309', fxColor: '#fbbf24', fxName: '黄金齿轮星芒', regionAffinity: 'math', shape: 'compass', icon: 'target', desc: '攻击 +2 · 数塔城共鸣(+15% 数学伤害)' },
+  { id: 'w_coral', kind: 'weapon', name: '彩虹珊瑚杖', rarity: '精良', price: 420, atk: 3, color: '#0284c7', fxColor: '#38bdf8', fxName: '碧海彩虹流光', regionAffinity: 'eng', shape: 'staff', icon: 'sparkle', desc: '攻击 +3 · 彩虹港共鸣(+15% 英语伤害)' },
+  { id: 'w_star', kind: 'weapon', name: '星辉长剑', rarity: '稀有', price: 600, atk: 3, color: '#3b5bdb', fxColor: '#748ffc', fxName: '璀璨星辉剑气', regionAffinity: null, shape: 'greatsword', icon: 'star', desc: '攻击 +3 · 挥动时洒下点点星尘' },
+  { id: 'w_moon', kind: 'weapon', name: '诗仙明月笔', rarity: '稀有', price: 750, atk: 4, color: '#6366f1', fxColor: '#a5b4fc', fxName: '月华水墨弧光', regionAffinity: 'poem', shape: 'brush', icon: 'scroll', desc: '攻击 +4 · 诗仙阁共鸣(+15% 古诗伤害)' },
+  { id: 'w_aurora', kind: 'weapon', name: '极光破晓刃', rarity: '史诗', price: 1100, atk: 4, color: '#7c3aed', fxColor: '#c084fc', fxName: '苍穹极光裂空', regionAffinity: 'ext', shape: 'aurora', icon: 'bolt', desc: '攻击 +4 · 试炼塔共鸣(+15% 拓展伤害)' },
+  { id: 'w_prism', kind: 'weapon', name: '智慧棱镜圣杖', rarity: '史诗', price: 1500, atk: 5, color: '#0891b2', fxColor: '#22d3ee', fxName: '五科星光折射', regionAffinity: 'math', shape: 'prism', icon: 'eye', desc: '攻击 +5 · 数塔城共鸣(+15% 数学伤害)' },
+  { id: 'w_cosmos', kind: 'weapon', name: '苍穹星河神剑', rarity: '传说', price: 2200, atk: 6, color: '#c026d3', fxColor: '#e879f9', fxName: '银河星瀑终极斩', regionAffinity: 'ext', shape: 'cosmos', icon: 'crown', desc: '攻击 +6 · 试炼塔共鸣(+15% 拓展伤害) · 传说神兵' },
 
-  // 皮肤(10 件:只改变英雄外观光环与装扮配色,不影响强弱)
-  { id: 's_blue', kind: 'skin', name: '海蓝披风', rarity: '普通', price: 180, color: '#2f6fd1', accent: '#74c0fc', desc: '只改变外观 · 清爽的蔚蓝星海披风' },
-  { id: 's_green', kind: 'skin', name: '森林斗篷', rarity: '普通', price: 180, color: '#2f9e6e', accent: '#8ce99a', desc: '只改变外观 · 带着竹林清香的翡翠斗篷' },
-  { id: 's_sakura', kind: 'skin', name: '桃夭诗韵衫', rarity: '普通', price: 220, color: '#e6678c', accent: '#fcc2d7', desc: '只改变外观 · 诗仙阁落英缤纷的春风礼衫' },
-  { id: 's_amber', kind: 'skin', name: '齿轮学徒袍', rarity: '精良', price: 320, color: '#d97706', accent: '#fde68a', desc: '只改变外观 · 数塔城暖金绒边学者披风' },
-  { id: 's_sky', kind: 'skin', name: '彩虹航海服', rarity: '精良', price: 360, color: '#0284c7', accent: '#bae6fd', desc: '只改变外观 · 彩虹港乘风破浪的阳光水手装' },
-  { id: 's_violet', kind: 'skin', name: '紫藤星象袍', rarity: '稀有', price: 520, color: '#7c3aed', accent: '#ddd6fe', desc: '只改变外观 · 缀满星辰暗纹的优雅观星袍' },
-  { id: 's_crimson', kind: 'skin', name: '烈焰少年甲', rarity: '稀有', price: 580, color: '#dc2626', accent: '#fecaca', desc: '只改变外观 · 热烈勇敢的绯红星纹轻甲' },
-  { id: 's_gold', kind: 'skin', name: '晨曦金甲', rarity: '史诗', price: 800, color: '#c9a227', accent: '#fef08a', desc: '只改变外观 · 沐浴晨光的荣耀鎏金礼甲' },
-  { id: 's_moonlight', kind: 'skin', name: '广寒月华袍', rarity: '史诗', price: 960, color: '#4f46e5', accent: '#c7d2fe', desc: '只改变外观 · 银月轻纱流转的诗意华服' },
-  { id: 's_galaxy', kind: 'skin', name: '璀璨星河礼装', rarity: '传说', price: 1400, color: '#9333ea', accent: '#f5d0fe', desc: '只改变外观 · 凝聚满天星光的传说礼装' },
+  // 皮肤(10 件:实时改变英雄立绘光环、战斗披风与战甲主色调,不影响强弱)
+  { id: 's_blue', kind: 'skin', name: '海蓝披风', rarity: '普通', price: 180, color: '#2f6fd1', accent: '#74c0fc', desc: '外观装扮 · 清爽的蔚蓝星海披风与蓝光特效' },
+  { id: 's_green', kind: 'skin', name: '森林斗篷', rarity: '普通', price: 180, color: '#2f9e6e', accent: '#8ce99a', desc: '外观装扮 · 带着竹林清香的翡翠斗篷' },
+  { id: 's_sakura', kind: 'skin', name: '桃夭诗韵衫', rarity: '普通', price: 220, color: '#e6678c', accent: '#fcc2d7', desc: '外观装扮 · 诗仙阁落英缤纷的春风礼衫' },
+  { id: 's_amber', kind: 'skin', name: '齿轮学徒袍', rarity: '精良', price: 320, color: '#d97706', accent: '#fde68a', desc: '外观装扮 · 数塔城暖金绒边学者披风' },
+  { id: 's_sky', kind: 'skin', name: '彩虹航海服', rarity: '精良', price: 360, color: '#0284c7', accent: '#bae6fd', desc: '外观装扮 · 彩虹港乘风破浪的阳光水手装' },
+  { id: 's_violet', kind: 'skin', name: '紫藤星象袍', rarity: '稀有', price: 520, color: '#7c3aed', accent: '#ddd6fe', desc: '外观装扮 · 缀满星辰暗纹的优雅观星袍' },
+  { id: 's_crimson', kind: 'skin', name: '烈焰少年甲', rarity: '稀有', price: 580, color: '#dc2626', accent: '#fecaca', desc: '外观装扮 · 热烈勇敢的绯红星纹轻甲' },
+  { id: 's_gold', kind: 'skin', name: '晨曦金甲', rarity: '史诗', price: 800, color: '#c9a227', accent: '#fef08a', desc: '外观装扮 · 沐浴晨光的荣耀鎏金礼甲' },
+  { id: 's_moonlight', kind: 'skin', name: '广寒月华袍', rarity: '史诗', price: 960, color: '#4f46e5', accent: '#c7d2fe', desc: '外观装扮 · 银月轻纱流转的诗意华服' },
+  { id: 's_galaxy', kind: 'skin', name: '璀璨星河礼装', rarity: '传说', price: 1400, color: '#9333ea', accent: '#f5d0fe', desc: '外观装扮 · 凝聚满天星光的传说礼装' },
 
-  // 家园装饰(12 件:装扮我的星光小屋,支持陈列展示)
-  { id: 'h_lamp', kind: 'home', name: '星光小夜灯', rarity: '普通', price: 60, color: '#f59f00', icon: 'sparkle', zone: '书房', desc: '暖黄柔光伴你安心阅读' },
-  { id: 'h_plant', kind: 'home', name: '窗台多肉盆栽', rarity: '普通', price: 90, color: '#2f9e6e', icon: 'leaf', zone: '自然', desc: '学习间隙看看绿植,眼睛更舒服' },
-  { id: 'h_globe', kind: 'home', name: '奇趣地球仪', rarity: '普通', price: 120, color: '#228be6', icon: 'map', zone: '书房', desc: '转一转,发现世界五大洲的奥秘' },
-  { id: 'h_shelf', kind: 'home', name: '图鉴书架', rarity: '普通', price: 160, color: '#b45309', icon: 'book', zone: '书房', desc: '放满童话、科普与诗词绘本' },
-  { id: 'h_clock', kind: 'home', name: '齿轮咕咕钟', rarity: '精良', price: 220, color: '#d97706', icon: 'clock', zone: '书房', desc: '每到整点提醒你远眺护眼休息' },
-  { id: 'h_tea', kind: 'home', name: '墨香青瓷茶具', rarity: '精良', price: 260, color: '#0d9488', icon: 'scroll', zone: '书房', desc: '淡淡茶香伴着琅琅书声' },
-  { id: 'h_fish', kind: 'home', name: '彩虹微光鱼缸', rarity: '精良', price: 320, color: '#0284c7', icon: 'star', zone: '自然', desc: '几尾发光小鱼悠闲吐着泡泡' },
-  { id: 'h_telescope', kind: 'home', name: '星空天文望远镜', rarity: '稀有', price: 450, color: '#4f46e5', icon: 'eye', zone: '观星', desc: '推开窗就能数清银河里的星座' },
-  { id: 'h_piano', kind: 'home', name: '森林木质小钢琴', rarity: '稀有', price: 560, color: '#9a3412', icon: 'speaker', zone: '自然', desc: '通关后弹一曲轻快的胜利旋律' },
-  { id: 'h_cat', kind: 'home', name: '呼噜星光小橘猫', rarity: '史诗', price: 780, color: '#ea580c', icon: 'heart', zone: '萌宠', desc: '蜷在书桌旁呼噜呼噜陪你写题' },
-  { id: 'h_planet', kind: 'home', name: '悬浮太阳系星盘', rarity: '史诗', price: 980, color: '#7c3aed', icon: 'target', zone: '观星', desc: '八大行星在书桌上方缓缓公转' },
-  { id: 'h_tree', kind: 'home', name: '许愿萤火古树', rarity: '传说', price: 1500, color: '#16a34a', icon: 'trophy', zone: '自然', desc: '满树萤火点亮整座星光小屋的传说奇景' },
+  // 家园装饰(12 件:装扮星光小屋 + 与学习内容深度联动的成长经验加成)
+  { id: 'h_lamp', kind: 'home', name: '星光小夜灯', rarity: '普通', price: 60, color: '#f59f00', icon: 'sparkle', zone: '书房', perk: { expBonus: 0.02, subject: 'all', label: '全科经验 +2% · 点亮小屋柔光' }, desc: '暖黄柔光伴你安心阅读(全科经验 +2%)' },
+  { id: 'h_plant', kind: 'home', name: '窗台多肉盆栽', rarity: '普通', price: 90, color: '#2f9e6e', icon: 'leaf', zone: '自然', perk: { expBonus: 0.02, subject: 'all', label: '全科经验 +2% · 护眼绿意氛围' }, desc: '学习间隙看看绿植,眼睛更舒服(全科经验 +2%)' },
+  { id: 'h_globe', kind: 'home', name: '奇趣地球仪', rarity: '普通', price: 120, color: '#228be6', icon: 'map', zone: '书房', perk: { expBonus: 0.05, subject: 'eng', label: '英语经验 +5%' }, desc: '发现世界五大洲的奥秘(英语经验 +5%)' },
+  { id: 'h_shelf', kind: 'home', name: '图鉴书架', rarity: '普通', price: 160, color: '#b45309', icon: 'book', zone: '书房', perk: { expBonus: 0.05, subject: 'chn', label: '语文与课外阅读经验 +5%' }, desc: '放满童话、科普与诗词绘本(语文/阅读经验 +5%)' },
+  { id: 'h_clock', kind: 'home', name: '齿轮咕咕钟', rarity: '精良', price: 220, color: '#d97706', icon: 'clock', zone: '书房', perk: { expBonus: 0.05, subject: 'math', label: '数学经验 +5%' }, desc: '整点提醒远眺护眼休息(数学经验 +5%)' },
+  { id: 'h_tea', kind: 'home', name: '墨香青瓷茶具', rarity: '精良', price: 260, color: '#0d9488', icon: 'scroll', zone: '书房', perk: { expBonus: 0.05, subject: 'poem', label: '古诗词经验 +5%' }, desc: '淡淡茶香伴着琅琅书声(古诗词经验 +5%)' },
+  { id: 'h_fish', kind: 'home', name: '彩虹微光鱼缸', rarity: '精良', price: 320, color: '#0284c7', icon: 'star', zone: '自然', perk: { expBonus: 0.03, subject: 'all', label: '全科经验 +3%' }, desc: '发光小鱼悠闲吐着泡泡(全科经验 +3%)' },
+  { id: 'h_telescope', kind: 'home', name: '星空天文望远镜', rarity: '稀有', price: 450, color: '#4f46e5', icon: 'eye', zone: '观星', perk: { expBonus: 0.06, subject: 'math', label: '数学与思维拔尖经验 +6%' }, desc: '推开窗数清银河星座(数学经验 +6%)' },
+  { id: 'h_piano', kind: 'home', name: '森林木质小钢琴', rarity: '稀有', price: 560, color: '#9a3412', icon: 'speaker', zone: '自然', perk: { expBonus: 0.06, subject: 'poem', label: '古诗词与语文经验 +6%' }, desc: '通关后弹一曲胜利旋律(古诗经验 +6%)' },
+  { id: 'h_cat', kind: 'home', name: '呼噜星光小橘猫', rarity: '史诗', price: 780, color: '#ea580c', icon: 'heart', zone: '萌宠', perk: { expBonus: 0.05, subject: 'all', label: '全科经验 +5% · 小屋萌宠陪伴' }, desc: '蜷在书桌旁呼噜陪你写题(全科经验 +5%)' },
+  { id: 'h_planet', kind: 'home', name: '悬浮太阳系星盘', rarity: '史诗', price: 980, color: '#7c3aed', icon: 'target', zone: '观星', perk: { expBonus: 0.08, subject: 'math', label: '数学与探究经验 +8%' }, desc: '八大行星在书桌上方公转(数学经验 +8%)' },
+  { id: 'h_tree', kind: 'home', name: '许愿萤火古树', rarity: '传说', price: 1500, color: '#16a34a', icon: 'trophy', zone: '自然', perk: { expBonus: 0.08, subject: 'all', label: '全科经验 +8% · 传说萤火奇景' }, desc: '满树萤火点亮星光小屋(全科经验 +8%)' },
 ];
+
+export function equippedWeapon(save) {
+  if (!save || !save.equipped || !save.equipped.weapon) return null;
+  return ITEMS.find((i) => i.id === save.equipped.weapon && i.kind === 'weapon') || null;
+}
+
+export function weaponAffinityMatch(save, regionId) {
+  const w = equippedWeapon(save);
+  if (!w || !w.regionAffinity || !regionId) return null;
+  return w.regionAffinity === regionId ? w : null;
+}
+
+export function homeExpMultiplier(save, subject = 'all') {
+  if (!save || !Array.isArray(save.inventory)) return 1;
+  const owned = new Set(save.inventory.filter((x) => x && !x.returned).map((x) => x.itemId));
+  let bonus = 0;
+  for (const it of ITEMS) {
+    if (it.kind !== 'home' || !it.perk || !owned.has(it.id)) continue;
+    if (it.perk.subject === 'all' || it.perk.subject === subject) bonus += it.perk.expBonus || 0;
+  }
+  return 1 + Math.min(0.2, Number(bonus.toFixed(2)));
+}
+
+export function homeSummary(save) {
+  const owned = new Set(((save && save.inventory) || []).filter((x) => x && !x.returned).map((x) => x.itemId));
+  const items = ITEMS.filter((i) => i.kind === 'home' && owned.has(i.id));
+  const allExpPct = Math.round((homeExpMultiplier(save, 'all') - 1) * 100);
+  return { items, count: items.length, total: ITEMS.filter((i) => i.kind === 'home').length, allExpPct };
+}
 
 export function buyItem(save, itemId, now) {
   const item = ITEMS.find((i) => i.id === itemId);

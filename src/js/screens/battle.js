@@ -72,7 +72,7 @@ function frame() {
         <div class="turn-badge" id="turn"></div>
         <div class="arena-stage">
           <div class="fighter hero-side">
-            <div class="unit-tag hero-tag"><span class="unit-mini-face">${portrait(s.profile.classId, 'proud', { skinColor: skinColor() })}</span><b>${esc(cls.hero)}</b><span>${esc(cls.name)}</span></div>
+            <div class="unit-tag hero-tag"><span class="unit-mini-face">${portrait(s.profile.classId, 'proud', { skinColor: skinColor(), gender: E.heroGender(s) })}</span><b>${esc(E.heroNameOf(s))}</b><span>${esc(cls.name)}</span></div>
             <div class="hero-wrap" id="hero" data-face="${s.profile.classId}">${heroArt(s.profile.classId, { skinColor: skinColor() })}</div>
             <div class="ground-shadow" aria-hidden="true"></div>
           </div>
@@ -257,12 +257,12 @@ function renderSkills() {
   const q = b.q;
   const sid = cls.skill.id;
   const active = b.classSkillOn === sid;
-  const fullHearts = sid === 'review' && b.hearts >= b.maxHearts;
+  const fullHearts = (sid === 'review' || sid === 'harmony') && b.hearts >= b.maxHearts;
   const skillDisabled = b.insp < cls.skill.cost || b.locked || active || fullHearts || !q;
   const canElim = q && q.type === 'choice' && b.insp >= 40 && !b.locked && !b.eliminated;
   const micOk = s.settings.voiceChat && recognitionSupported() && b.voiceFails < 2 && (!q || q.type !== 'multi');
   const mic = micOk ? `<button class="skill mic" data-act="micdown" data-evt="pointerdown">${icon('mic')}<span>按住说答案</span><small>也可以读选项</small></button>` : '';
-  const skillIcon = s.profile.classId === 'sword' ? 'sword' : s.profile.classId === 'shield' ? 'shield' : 'leaf';
+  const skillIcon = s.profile.classId === 'sword' ? 'sword' : s.profile.classId === 'shield' ? 'shield' : s.profile.classId === 'mage' ? 'sparkle' : s.profile.classId === 'bard' ? 'speaker' : 'leaf';
   const skillNote = active ? '已蓄势' : fullHearts ? '生命已满' : `${cls.skill.cost} 灵感`;
   el.innerHTML = `<div class="insp"><span>${icon('sparkle', { size: 15 })}灵感</span><span class="pbar insp-bar"><i style="width:${b.insp}%"></i></span><b>${b.insp}</b><span class="insp-tip">答对 +20</span></div>
     <div class="skills">
@@ -640,7 +640,9 @@ async function onCorrect(given, t) {
   if (hit.weakHit && hit.armored) setCallout('弱点命中,但被 Boss 护甲减半', 'armor');
   else if (hit.weakHit) setCallout('弱点命中!伤害 ×2', 'weak');
   else if (hit.armored) setCallout('Boss 护甲生效,提示后伤害减半', 'armor');
+  else if (hit.affinity) setCallout(`学科共鸣! ${hit.affinity.name} 伤害 +15%`, 'good');
   if (hit.chase) floatText('追光斩 +2 连击', 'combo', '#hero');
+  if (hit.affinity) floatText(hit.affinity.fxName || '学科共鸣!', 'combo', '#foe');
 
   // 2. 状态类事件逐条反馈
   if (events.includes('shield_gain')) {
@@ -739,8 +741,11 @@ async function playAttack(hit) {
   if (!alive(b)) return;
   if (fx) {
     const clsId = ctx.save.profile.classId || 'sword';
+    const wp = E.equippedWeapon(ctx.save);
+    if (wp && wp.fxColor) fx.style.setProperty('--wp-fx', wp.fxColor);
+    else fx.style.removeProperty('--wp-fx');
     const slash = document.createElement('div');
-    slash.className = `slash ${clsId} ${weak ? 'crit' : ''}`;
+    slash.className = `slash ${clsId} ${wp ? 'has-wp' : ''} ${weak ? 'crit' : ''}`;
     fx.appendChild(slash);
     const burst = document.createElement('div');
     burst.className = `impact ${clsId} ${weak ? 'crit' : ''}`;
@@ -1027,17 +1032,27 @@ function useClassSkill() {
   const cls = E.CLASSES[ctx.save.profile.classId];
   const sid = cls.skill.id;
   if (b.insp < cls.skill.cost || b.classSkillOn === sid) return;
-  if (sid === 'review') {
+  if (sid === 'review' || sid === 'harmony') {
     if (b.hearts >= b.maxHearts) return toast('生命已经是满的啦', 'warn');
     b.insp -= cls.skill.cost;
     b.hearts = Math.min(b.maxHearts, b.hearts + 1);
+    if (sid === 'harmony') b.insp = Math.min(100, b.insp + 15);
     sfx('heal');
-    floatText('+1 ♥', 'heal', '#hero');
-    toast('复盘:回复 1 颗心', 'ok');
+    floatText(sid === 'harmony' ? '+1 ♥ +15灵感' : '+1 ♥', 'heal', '#hero');
+    toast(sid === 'harmony' ? '妙音和鸣:回复 1 颗心并 +15 灵感' : '复盘:回复 1 颗心', 'ok');
   } else {
     b.insp -= cls.skill.cost;
     b.classSkillOn = sid;
     sfx('charge');
+    if (sid === 'insight' && b.q && b.q.type === 'choice' && !b.eliminated) {
+      b.eliminated = true;
+      const candidates = [...document.querySelectorAll('.opt')].filter((btn) => Number(btn.dataset.i) !== b.q.answer && !btn.disabled && !btn.classList.contains('gone'));
+      const kill = candidates[Math.floor(b.rng() * candidates.length)];
+      if (kill) {
+        kill.disabled = true;
+        kill.classList.add('gone');
+      }
+    }
     setCallout(`${cls.skill.name}已蓄势!`, 'good');
     toast(`${cls.skill.name}:准备好啦`, 'ok');
   }

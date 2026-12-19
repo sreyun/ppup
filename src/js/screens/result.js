@@ -5,6 +5,7 @@ import { icon } from '../icons.js';
 import { portrait, sceneBackdrop } from '../art.js';
 import { say } from '../companion.js';
 import { reviewOutcomeLabel } from '../combat.js';
+import * as E from '../engine.js';
 
 function outcomeCopy(res, b) {
   if (res.retreated) return { title: '已撤回营地', sub: b.review ? '这次回访先到这里,回访进度和时间都没有改变。' : '已经得到的经验和金币都保留,这一关要重新挑战。', kind: 'retreat', icon: 'flag' };
@@ -81,7 +82,7 @@ function render(res, b) {
   const confetti = copy.kind === 'win'
     ? `<div class="confetti-layer" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<i class="confetti-dot c${i % 4}" style="left:${6 + i * 6.8}%;animation-delay:${(i % 5) * 0.14}s"></i>`).join('')}</div>`
     : '';
-  const heroBadge = `<div class="result-hero-art">${portrait(s.profile.classId, copy.kind === 'win' ? 'proud' : 'encourage', { skinColor: skinColor() })}</div>`;
+  const heroBadge = `<div class="result-hero-art">${portrait(s.profile.classId, copy.kind === 'win' ? 'proud' : 'encourage', { skinColor: skinColor(), gender: E.heroGender(s) })}</div>`;
   mount(
     `<div class="stage-fullscreen sub-stage">
       ${sceneBackdrop(b.region ? b.region.id : 'ext')}

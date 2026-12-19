@@ -260,7 +260,7 @@ export function appBar(active) {
   return `<header class="appbar">
     <div class="appbar-in">
       <div class="brand">
-        <div class="avatar" data-face="${s.profile.classId}">${portrait(s.profile.classId, 'happy', { skinColor: skinColor() })}</div>
+        <div class="avatar" data-face="${s.profile.classId}">${portrait(s.profile.classId, 'happy', { skinColor: skinColor(), gender: E.heroGender(s) })}</div>
         <div class="who">
           <b>${esc(s.profile.nickname)}</b>
           <span class="muted small">${courseOf(s).fullLabel} · ${cls.name} · Lv.${h.level}</span>

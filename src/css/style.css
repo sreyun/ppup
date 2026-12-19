@@ -2114,3 +2114,83 @@ body.band-low .passage-body { font-size: 18px; line-height: 1.95; }
   color: color-mix(in srgb, var(--ic, #f59f00) 85%, #1c1917);
   font-size: 13px;
 }
+
+/* ================= v1.3 5大职业性别切换 · 武器实时光效预览 · 家园增益展示 ================= */
+.class-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.class-step-head h1,
+.class-step-head h3 { margin: 0 0 4px; }
+.class-step-head .lead,
+.class-step-head p { margin: 0; }
+.gender-seg { flex: none; }
+.gender-seg.sm .seg-btn { padding: 3px 10px; font-size: 12px; }
+.class-grid-5 {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)) !important;
+  gap: 12px !important;
+}
+.shop-preview-stage {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.shop-hero-body {
+  width: 64px;
+  height: 70px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 60%, rgba(59, 91, 219, 0.14), rgba(59, 91, 219, 0.03));
+}
+.shop-hero-body .hero-art { width: 64px; height: 70px; }
+.weapon-art-box {
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--fx, #ffd43b) 24%, #ffffff), color-mix(in srgb, var(--ic, #3b5bdb) 16%, #f4f6fb));
+  border: 1.5px solid color-mix(in srgb, var(--ic, #3b5bdb) 34%, transparent);
+}
+.weapon-art { width: 54px; height: 54px; display: block; filter: drop-shadow(0 3px 6px rgba(16, 22, 52, 0.18)); }
+.item-tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0; }
+.shop-fx-demo {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(16, 22, 52, 0.86), color-mix(in srgb, var(--wp-fx, #ffd43b) 42%, rgba(16, 22, 52, 0.86)));
+  color: #fff;
+  font-size: 12px;
+}
+.shop-fx-slash {
+  width: 28px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--wp-fx, #ffd43b), #fff);
+  box-shadow: 0 0 12px var(--wp-fx, #ffd43b);
+  animation: shopSlashDemo 0.9s ease-in-out infinite;
+}
+@keyframes shopSlashDemo {
+  0% { transform: translateX(-8px) scaleX(0.5); opacity: 0.4; }
+  50% { transform: translateX(4px) scaleX(1.25); opacity: 1; }
+  100% { transform: translateX(-8px) scaleX(0.5); opacity: 0.4; }
+}
+.slash.has-wp {
+  background: linear-gradient(90deg, transparent, var(--wp-fx, #ffd43b) 42%, #fff 50%, var(--wp-fx, #ffd43b) 58%, transparent) !important;
+  filter: drop-shadow(0 0 12px var(--wp-fx, #ffd43b)) !important;
+}
+.home-badge em {
+  font-style: normal;
+  font-size: 11px;
+  opacity: 0.82;
+  padding-left: 4px;
+  border-left: 1px solid currentColor;
+}

@@ -17,6 +17,8 @@ const LOOKS = {
   sword: { skin: '#f5cfb2', hair: '#c8322f', outfit: '#1f2a44', accent: '#d9e1ec', hairStyle: 'ponytail', armor: true, cape: '#b92b2b' },
   shield: { skin: '#ebc29d', hair: '#3d2e24', outfit: '#647187', accent: '#cfd8e4', hairStyle: 'short', armor: true, cape: '#3b5bdb' },
   medic: { skin: '#f8d8c0', hair: '#4b3527', outfit: '#e9e4d2', accent: '#43a86b', hairStyle: 'bob', cape: '#2f8f62' },
+  mage: { skin: '#f7d6be', hair: '#312e81', outfit: '#312e81', accent: '#fde047', hairStyle: 'bob', cape: '#4f46e5' },
+  bard: { skin: '#f8d7bf', hair: '#3b2820', outfit: '#0f766e', accent: '#f9a8d4', hairStyle: 'ponytail', cape: '#14b8a6' },
 };
 
 // 表情:眉毛路径、嘴型、眼睛状态与装饰
@@ -114,8 +116,20 @@ const PORTRAIT_ASSETS = {
   tutor: 'src/assets/char-tutor.jpg',
   star: 'src/assets/char-star.jpg',
   sword: 'src/assets/char-sword.jpg',
+  'sword:girl': 'src/assets/char-sword.jpg',
+  'sword:boy': 'src/assets/char-sword-boy.jpg',
   shield: 'src/assets/char-shield.jpg',
+  'shield:boy': 'src/assets/char-shield.jpg',
+  'shield:girl': 'src/assets/char-shield-girl.jpg',
   medic: 'src/assets/char-medic.jpg',
+  'medic:girl': 'src/assets/char-medic.jpg',
+  'medic:boy': 'src/assets/char-medic-boy.jpg',
+  mage: 'src/assets/char-mage.jpg',
+  'mage:girl': 'src/assets/char-mage.jpg',
+  'mage:boy': 'src/assets/char-mage.jpg',
+  bard: 'src/assets/char-bard.jpg',
+  'bard:girl': 'src/assets/char-bard.jpg',
+  'bard:boy': 'src/assets/char-bard-boy.jpg',
 };
 const SCENE_ASSETS = {
   math: 'src/assets/scene-math.jpg',
@@ -126,9 +140,10 @@ const SCENE_ASSETS = {
   review: 'src/assets/scene-ext.jpg',
 };
 
-// 拟真动态立绘(高清手绘写实角色 + 呼吸微动 + 说话声波 + 情绪光晕,完全符合严格 CSP)
-export function portrait(id, emotion = 'happy', { skinColor, svgOnly = false } = {}) {
-  const src = !svgOnly && PORTRAIT_ASSETS[id];
+// 拟真动态立绘(支持 5 大职业 × 男女形象切换 + 皮肤光环 + 呼吸微动 + 说话声波,严格符合 CSP)
+export function portrait(id, emotion = 'happy', { skinColor, gender, svgOnly = false } = {}) {
+  const gKey = gender ? `${id}:${gender}` : '';
+  const src = !svgOnly && (PORTRAIT_ASSETS[gKey] || PORTRAIT_ASSETS[id]);
   if (src) {
     const label = CHARACTER_LABEL[id] || id;
     const ringStyle = skinColor && skinColor !== 'default' ? ` style="--skin-ring:${skinColor}"` : '';
@@ -139,6 +154,33 @@ export function portrait(id, emotion = 'happy', { skinColor, svgOnly = false } =
     </div>`;
   }
   return svgPortrait(id, emotion, { skinColor });
+}
+
+// 商城专属武器样式 SVG 插画(10 款不同造型与材质光泽,直观预览武器样式与特效色)
+export function weaponSvg(item) {
+  const c = (item && item.color) || '#3b5bdb';
+  const fx = (item && item.fxColor) || '#ffd43b';
+  const shape = (item && item.shape) || 'sword';
+  const uid = uidOf('wp');
+  let body = '';
+  if (shape === 'bamboo') {
+    body = `<path d="M18 50 L48 16" stroke="#15803d" stroke-width="6" stroke-linecap="round"/><path d="M24 44 L44 21" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/><path d="M44 20 C52 14 54 22 46 25 Z" fill="#86efac"/><path d="M14 54 L22 46" stroke="#92400e" stroke-width="4" stroke-linecap="round"/>`;
+  } else if (shape === 'compass') {
+    body = `<circle cx="38" cy="24" r="11" fill="none" stroke="${c}" stroke-width="3.5"/><circle cx="38" cy="24" r="4" fill="${fx}"/><path d="M14 50 L31 33 M38 9 L38 14 M38 34 L38 39 M23 24 L28 24 M48 24 L53 24" stroke="${c}" stroke-width="3" stroke-linecap="round"/><path d="M38 14 L46 16 L41 24" fill="${fx}" opacity=".85"/>`;
+  } else if (shape === 'staff' || shape === 'prism') {
+    body = `<path d="M16 52 L42 24" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/><polygon points="44,10 52,20 44,30 36,20" fill="${fx}" stroke="#fff" stroke-width="1.5"/><circle cx="44" cy="20" r="3.5" fill="#fff" opacity=".85"/>`;
+  } else if (shape === 'brush') {
+    body = `<path d="M15 51 L41 25" stroke="#4338ca" stroke-width="5" stroke-linecap="round"/><path d="M40 26 C44 14 54 12 52 22 C49 28 43 29 40 26 Z" fill="#e0e7ff" stroke="${c}" stroke-width="1.5"/><circle cx="48" cy="18" r="2.5" fill="${fx}"/>`;
+  } else if (shape === 'cosmos' || shape === 'aurora') {
+    body = `<path d="M16 48 L48 12 L52 16 L20 52 Z" fill="url(#${uid}g)" stroke="#fff" stroke-width="1.2"/><path d="M14 42 L26 54" stroke="${fx}" stroke-width="4" stroke-linecap="round"/><circle cx="46" cy="18" r="3" fill="#fff"/><circle cx="34" cy="30" r="2" fill="${fx}"/>`;
+  } else {
+    body = `<path d="M18 46 L48 14 L51 17 L21 49 Z" fill="url(#${uid}g)" stroke="${shade(c, -25)}" stroke-width="1.2"/><path d="M15 41 L25 51" stroke="${fx}" stroke-width="4" stroke-linecap="round"/><path d="M12 52 L19 45" stroke="#78350f" stroke-width="4.5" stroke-linecap="round"/>`;
+  }
+  return `<svg viewBox="0 0 64 64" class="weapon-art" aria-hidden="true">
+    <defs><linearGradient id="${uid}g" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="${c}"/><stop offset="100%" stop-color="${fx}"/></linearGradient></defs>
+    <circle cx="34" cy="30" r="22" fill="${fx}" opacity=".18"/>
+    ${body}
+  </svg>`;
 }
 
 // 原始矢量头肩立绘(备用与离线回退)
@@ -182,7 +224,7 @@ export function svgPortrait(id, emotion = 'happy', { skinColor } = {}) {
   ${happyEyes}
 </svg>`;
 }
-const CHARACTER_LABEL = { tutor: '墨老师', star: '小星', sword: '星剑士红缨', shield: '盾卫骑士石磊', medic: '灵药师苏叶' };
+const CHARACTER_LABEL = { tutor: '墨老师', star: '小星', sword: '星剑士', shield: '盾卫骑士', medic: '灵药师', mage: '星象法师', bard: '诗韵乐师' };
 
 // 战斗用全身英雄立绘:每个职业有独立武器、服装与披风,脚踩地面,面朝右侧怪物
 export function heroArt(classId, { skinColor } = {}) {

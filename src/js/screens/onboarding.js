@@ -237,23 +237,33 @@ function render() {
     );
     obTalk({ role: 'star', text: `${ob.adj}${ob.noun},你平时最喜欢什么呀?告诉我嘛,我记在小本本里!`, emotion: 'playful' });
   } else if (s === 5) {
+    const g = ob.gender === 'boy' ? 'boy' : 'girl';
     const cards = Object.values(E.CLASSES)
-      .map(
-        (c) => `<button class="class-card" data-act="cls" data-c="${c.id}">
-          <div class="face-xl">${portrait(c.id, 'proud')}</div>
-          <b>${c.name} · ${c.hero}</b><span class="muted small">适合${c.style}</span>
+      .map((c) => {
+        const hName = g === 'boy' ? c.heroBoy || c.hero : c.heroGirl || c.hero;
+        return `<button class="class-card" data-act="cls" data-c="${c.id}">
+          <div class="face-xl">${portrait(c.id, 'proud', { gender: g })}</div>
+          <b>${c.name} · ${hName}</b><span class="muted small">适合${c.style}</span>
           <div class="class-rule"><span class="tag">被动</span><span>${esc(c.passive)}</span></div>
           <div class="class-rule"><span class="tag accent">招牌</span><span>${c.skill.name}:${esc(c.skill.desc)}</span></div>
-        </button>`,
-      )
+        </button>`;
+      })
       .join('');
     mount(
       shell(
         5,
         `<div class="theater-card wide">
-          <h1>觉醒你的星光职业</h1>
-          <p class="lead">三种职业一样强,只改变“怎么赢”,每天还可以在主城免费切换一次。</p>
-          <div class="class-grid">${cards}</div>
+          <div class="class-step-head">
+            <div>
+              <h1>选择你的形象与星光职业</h1>
+              <p class="lead">先选男生/女生形象,再选 5 大特色职业之一。所有职业一样强,每天还可在主城免费切换!</p>
+            </div>
+            <div class="seg gender-seg" role="tablist" aria-label="形象性别选择">
+              <button type="button" class="seg-btn ${g === 'girl' ? 'on' : ''}" data-act="gender" data-g="girl">元气女生</button>
+              <button type="button" class="seg-btn ${g === 'boy' ? 'on' : ''}" data-act="gender" data-g="boy">阳光男生</button>
+            </div>
+          </div>
+          <div class="class-grid class-grid-5">${cards}</div>
           <div class="btns"><button class="btn ghost" data-act="prev">上一步</button></div>
         </div>`,
       ),
@@ -263,9 +273,13 @@ function render() {
           ob.step = 4;
           render();
         },
+        gender: (el) => {
+          ob.gender = el.dataset.g === 'boy' ? 'boy' : 'girl';
+          render();
+        },
         cls: (el) => {
           const t = now();
-          const save = E.createSave({ grade: ob.grade, term: ob.term || '上', nickname: ob.adj + ob.noun, classId: el.dataset.c, favorite: ob.favorite, pinHash: ob.pinHash, now: t });
+          const save = E.createSave({ grade: ob.grade, term: ob.term || '上', nickname: ob.adj + ob.noun, classId: el.dataset.c, gender: g, favorite: ob.favorite, pinHash: ob.pinHash, now: t });
           E.ensureDaily(save, t);
           const cid = ob.addChild ? newChildId() : 'primary';
           upsertChild(save, cid);
@@ -293,6 +307,7 @@ register('onboarding', (opts = {}) => {
     step: addChild ? 1 : 0,
     addChild,
     pinHash: addChild ? existingPin : '',
+    gender: 'girl',
     adj: ADJ[0],
     noun: NOUN[0],
   };
