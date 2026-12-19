@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { startServer } from '../server/index.mjs';
 import { screenQuestion, cleanAnswer, aiConfig, askTutor } from '../server/tutor.mjs';
 import { signToken, verifyToken, normalizeUsername, passwordProblem } from '../server/auth.mjs';
+import { normalizeBaseUrl, normalizeConfigInput, publicConfig, runtimeConfig, activeCustomConfig, listModels, testConnection, ModelError } from '../server/modelconfig.mjs';
 
 let srv;
 let dir;
@@ -230,4 +231,558 @@ test('大模型调用:按接口格式解析回答', async () => {
   assert.equal(await askTutor(aiConfig({ AI_PROVIDER: 'openai', AI_API_KEY: 'k', AI_BASE_URL: 'https://x/v1' }), { question: '9+5', grade: 1 }, oa), '试试凑十法。');
   const bad = async () => ({ ok: false, status: 500 });
   await assert.rejects(askTutor(aiConfig({ AI_API_KEY: 'k' }), { question: 'x', grade: 1 }, bad));
+});
+
+// ================= 自定义模型配置 =================
+
+const MC_BASE = { name: '我的模型', protocol: 'openai', model: 'gpt-4o-mini', baseUrl: 'https://api.example.com/v1', apiKey: 'sk-test-12345678' };
+
+const mkRes = (status, payload, { raw } = {}) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  text: async () => (raw !== undefined ? raw : JSON.stringify(payload)),
+  json: async () => {
+    if (raw !== undefined) throw new Error('not json');
+    return payload;
+  },
+});
+
+test('模型配置校验:接口地址规整与非法格式', () => {
+  assert.equal(normalizeBaseUrl('openai', 'https://api.example.com').baseUrl, 'https://api.example.com/v1');
+  assert.equal(normalizeBaseUrl('openai', 'https://api.example.com/v1//').baseUrl, 'https://api.example.com/v1');
+  assert.equal(normalizeBaseUrl('openai', 'https://example.com/compatible-mode/v1').baseUrl, 'https://example.com/compatible-mode/v1');
+  assert.equal(normalizeBaseUrl('openai', 'https://example.com/custom').baseUrl, 'https://example.com/custom');
+  assert.equal(normalizeBaseUrl('anthropic', 'https://api.anthropic.com').baseUrl, 'https://api.anthropic.com/v1');
+  assert.equal(normalizeBaseUrl('anthropic', 'https://proxy.example.com/api').baseUrl, 'https://proxy.example.com/api/v1');
+  assert.equal(normalizeBaseUrl('http', 'http://127.0.0.1:8080/v1').baseUrl, 'http://127.0.0.1:8080/v1');
+  for (const bad of ['', '   ', 'api.example.com', 'ftp://x.com', 'https://x.com/v1?key=1', 'https://x.com/v1#a', 'https://user:pass@x.com/v1', 'https://x .com/v1', `https://x.com/${'a'.repeat(300)}`]) {
+    assert.equal(normalizeBaseUrl('openai', bad).ok, false, `应判为非法地址:${JSON.stringify(bad).slice(0, 40)}`);
+  }
+  assert.equal(normalizeBaseUrl('openai', 'ftp://x.com').error.code, 'bad_url');
+});
+
+test('模型配置校验:必填项、格式、范围、重复标识与编辑保留密钥', () => {
+  const ok = normalizeConfigInput(MC_BASE, {});
+  assert.equal(ok.ok, true);
+  assert.equal(ok.config.baseUrl, 'https://api.example.com/v1');
+  assert.equal(ok.config.connection.timeoutMs, 20000);
+  assert.equal(ok.config.connection.retries, 0);
+  assert.equal(ok.config.params.temperature, 0.4);
+  assert.equal(ok.config.params.maxTokens, 400);
+  assert.equal(ok.config.params.topP, 1);
+  assert.match(ok.config.id, /^mc_[a-f0-9]{16}$/);
+
+  const code = (body, opts) => {
+    const r = normalizeConfigInput(body, opts);
+    return r.ok ? 'ok' : r.error.code;
+  };
+  assert.equal(code(null), 'bad_config');
+  assert.equal(code({ ...MC_BASE, name: '' }), 'bad_name');
+  assert.equal(code({ ...MC_BASE, name: 'a'.repeat(31) }), 'bad_name');
+  assert.equal(code({ ...MC_BASE, name: '坏\u0001名字' }), 'bad_name');
+  assert.equal(code({ ...MC_BASE, protocol: 'gemini' }), 'bad_protocol');
+  assert.equal(code({ ...MC_BASE, model: '' }), 'bad_model');
+  assert.equal(code({ ...MC_BASE, model: 'gpt 4' }), 'bad_model');
+  assert.equal(code({ ...MC_BASE, baseUrl: '' }), 'bad_url');
+  assert.equal(code({ ...MC_BASE, baseUrl: 'nope' }), 'bad_url');
+  assert.equal(code({ ...MC_BASE, apiKey: '' }), 'bad_key');
+  assert.equal(code({ ...MC_BASE, apiKey: 'sk bad key' }), 'bad_key');
+  assert.equal(code({ ...MC_BASE, connection: { timeoutMs: 100 } }), 'bad_timeout');
+  assert.equal(code({ ...MC_BASE, connection: { timeoutMs: 20000.5 } }), 'bad_timeout');
+  assert.equal(code({ ...MC_BASE, connection: { retries: 4 } }), 'bad_retries');
+  assert.equal(code({ ...MC_BASE, connection: { headers: { Authorization: 'x' } } }), 'bad_headers');
+  assert.equal(code({ ...MC_BASE, connection: { headers: { 'bad name': 'x' } } }), 'bad_headers');
+  assert.equal(code({ ...MC_BASE, connection: { headers: { 'X-A': 'a\r\nb' } } }), 'bad_headers');
+  assert.equal(code({ ...MC_BASE, connection: { headers: { 'X-Ok': '1' } } }), 'ok');
+  assert.equal(code({ ...MC_BASE, params: { temperature: 2.5 } }), 'bad_param');
+  assert.equal(code({ ...MC_BASE, params: { maxTokens: 10 } }), 'bad_param');
+  assert.equal(code({ ...MC_BASE, params: { topP: 1.2 } }), 'bad_param');
+
+  const saved = ok.config;
+  // 同名(忽略大小写)拒绝
+  assert.equal(code({ ...MC_BASE, name: '我的模型', model: 'gpt-4o' }, { existingList: [saved] }), 'duplicate_name');
+  // 显示名称查重忽略大小写
+  assert.equal(code({ ...MC_BASE, name: 'my model', model: 'other-model' }, { existingList: [{ ...saved, name: 'My Model' }] }), 'duplicate_name');
+  // 同「协议 + 地址 + 模型」拒绝
+  assert.equal(code({ ...MC_BASE, name: '另一个名字' }, { existingList: [saved] }), 'duplicate_model');
+  assert.equal(code({ ...MC_BASE, name: '另一个名字', model: 'gpt-4o' }, { existingList: [saved] }), 'ok');
+  // 编辑自身不算重复;密钥留空沿用旧值;创建时间保留
+  const edited = normalizeConfigInput({ ...MC_BASE, name: '改名了', apiKey: '' }, { existing: saved, existingList: [saved] });
+  assert.equal(edited.ok, true);
+  assert.equal(edited.config.id, saved.id);
+  assert.equal(edited.config.apiKey, MC_BASE.apiKey);
+  assert.equal(edited.config.createdAt, saved.createdAt);
+  assert.equal(edited.config.name, '改名了');
+  // 编辑时换了新密钥
+  const rotated = normalizeConfigInput({ ...MC_BASE, apiKey: 'sk-new-key-9999' }, { existing: saved, existingList: [saved] });
+  assert.equal(rotated.config.apiKey, 'sk-new-key-9999');
+});
+
+test('模型配置:脱敏视图、运行时兜底与当前选中配置解析', () => {
+  const saved = normalizeConfigInput({ ...MC_BASE, connection: { timeoutMs: 15000, retries: 1, headers: { 'X-Tenant': 't1' } }, params: { temperature: 0.2, maxTokens: 300, topP: 0.9 } }, {}).config;
+  const view = publicConfig(saved);
+  assert.equal('apiKey' in view, false);
+  assert.equal(JSON.stringify(view).includes(MC_BASE.apiKey), false);
+  assert.equal(view.hasKey, true);
+  assert.equal(view.keyHint, '••••5678');
+  assert.equal(view.connection.timeoutMs, 15000);
+  assert.equal(view.connection.headers['X-Tenant'], 't1');
+  assert.equal(view.params.topP, 0.9);
+
+  const rt = runtimeConfig(saved);
+  assert.equal(rt.ok, true);
+  assert.equal(rt.cfg.provider, 'openai');
+  assert.equal(rt.cfg.key, MC_BASE.apiKey);
+  assert.equal(rt.cfg.timeoutMs, 15000);
+  assert.equal(runtimeConfig(null).ok, false);
+  assert.equal(runtimeConfig({ ...saved, baseUrl: 'ftp://bad' }).ok, false);
+  assert.equal(runtimeConfig({ ...saved, apiKey: '' }).ok, false);
+
+  assert.equal(activeCustomConfig({}).code, 'none');
+  assert.equal(activeCustomConfig({ activeModelConfigId: 'mc_x', modelConfigs: [] }).code, 'not_found');
+  assert.equal(activeCustomConfig({ activeModelConfigId: 'mc_x', modelConfigs: [{ ...saved, id: 'mc_x', baseUrl: 'bad url' }] }).code, 'bad_url');
+  const act = activeCustomConfig({ activeModelConfigId: saved.id, modelConfigs: [saved] });
+  assert.equal(act.ok, true);
+  assert.equal(act.id, saved.id);
+  assert.equal(act.cfg.model, 'gpt-4o-mini');
+});
+
+test('模型配置:加载模型列表与连接测试(OpenAI / Anthropic 协议及各类错误)', async () => {
+  const oa = runtimeConfig(normalizeConfigInput(MC_BASE, {}).config).cfg;
+  let seen = null;
+  const fakeModels = async (url, opt) => {
+    seen = { url, opt };
+    return mkRes(200, { data: [{ id: 'gpt-4o-mini' }, { id: 'gpt-4o', display_name: 'GPT-4o' }, 'gpt-4o-mini'] });
+  };
+  const list = await listModels(oa, fakeModels);
+  assert.equal(seen.url, 'https://api.example.com/v1/models');
+  assert.equal(seen.opt.method, 'GET');
+  assert.equal(seen.opt.headers.authorization, `Bearer ${MC_BASE.apiKey}`);
+  assert.deepEqual(list.map((m) => m.id), ['gpt-4o', 'gpt-4o-mini']);
+  assert.equal(list[0].name, 'GPT-4o');
+
+  const anKey = 'sk-ant-test-0001';
+  const an = runtimeConfig(normalizeConfigInput({ ...MC_BASE, name: 'Claude', protocol: 'anthropic', model: 'claude-3-5-sonnet-20241022', baseUrl: 'https://api.anthropic.com', apiKey: anKey }, {}).config).cfg;
+  assert.equal(an.baseUrl, 'https://api.anthropic.com/v1');
+  const fakeAn = async (url, opt) => {
+    seen = { url, opt };
+    return mkRes(200, { models: [{ id: 'claude-3-5-sonnet-20241022', display_name: 'Claude 3.5 Sonnet' }, { id: 'claude-3-haiku' }] });
+  };
+  const anList = await listModels(an, fakeAn);
+  assert.equal(seen.url, 'https://api.anthropic.com/v1/models');
+  assert.equal(seen.opt.headers['x-api-key'], anKey);
+  assert.equal(seen.opt.headers['anthropic-version'], '2023-06-01');
+  assert.equal(seen.opt.headers.authorization, undefined);
+  assert.equal(anList.length, 2);
+
+  const tc = await testConnection(oa, fakeModels);
+  assert.equal(tc.ok, true);
+  assert.equal(tc.modelListed, true);
+  assert.equal(typeof tc.latencyMs, 'number');
+
+  const expectErr = async (fake, code, rt = oa) => {
+    const r = await testConnection(rt, fake);
+    assert.equal(r.ok, false);
+    assert.equal(r.error.code, code, JSON.stringify(r.error));
+    assert.ok(r.error.message.length > 3);
+    await assert.rejects(listModels(rt, fake), (e) => e instanceof ModelError && e.code === code);
+  };
+  await expectErr(async () => mkRes(401, { error: { message: 'Incorrect API key' } }), 'auth_failed');
+  await expectErr(async () => mkRes(403, { error: { message: 'forbidden' } }), 'auth_failed');
+  await expectErr(async () => mkRes(404, { error: { message: 'not found' } }), 'endpoint_not_found');
+  await expectErr(async () => mkRes(429, { error: { message: 'slow down' } }), 'rate_limited');
+  await expectErr(async () => mkRes(500, { error: { message: 'boom' } }), 'upstream_error');
+  await expectErr(async () => mkRes(200, null, { raw: '<html>oops</html>' }), 'bad_response');
+  await expectErr(async () => mkRes(200, { object: 'list' }), 'bad_response');
+  await expectErr(async () => { throw Object.assign(new Error('timeout'), { name: 'TimeoutError' }); }, 'timeout');
+  await expectErr(async () => { throw Object.assign(new Error('connect failed'), { code: 'ECONNREFUSED' }); }, 'network');
+
+  const authFail = await testConnection(oa, async () => mkRes(401, { error: { message: 'Incorrect API key' } }));
+  assert.match(authFail.error.message, /鉴权失败\(401\)/);
+  assert.match(authFail.error.message, /Incorrect API key/);
+  assert.equal(authFail.error.status, 401);
+});
+
+// ---------- 自定义模型配置:接口端到端 ----------
+
+async function loginAs(baseUrl, username) {
+  await fetch(`${baseUrl}/api/account/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password: 'abc12345', consent: true }) });
+  const r = await fetch(`${baseUrl}/api/account/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password: 'abc12345' }) });
+  const data = await r.json();
+  return data.token;
+}
+
+async function callApi(baseUrl, method, path, body, token) {
+  const res = await fetch(baseUrl + path, {
+    method,
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined || body === null ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, data: await res.json() };
+}
+
+async function enableTutor(baseUrl, token) {
+  const r = await callApi(baseUrl, 'PUT', '/api/save', { save: { version: 1, profile: { nickname: '小星', grade: 2 }, settings: { aiTutor: true } }, baseRev: 0 }, token);
+  assert.equal(r.status, 200);
+}
+
+test('模型配置接口:鉴权、必填、地址格式、重复标识、脱敏与选择切换', async () => {
+  const cfgRes = await api('GET', '/api/config');
+  assert.equal(cfgRes.data.modelConfigs, true);
+  assert.equal((await api('GET', '/api/model-configs')).status, 401);
+  assert.equal((await api('POST', '/api/model-configs', MC_BASE)).status, 401);
+  await api('POST', '/api/account/register', { username: 'mcuser01', password: 'abc12345', consent: true });
+  const t = (await api('POST', '/api/account/login', { username: 'mcuser01', password: 'abc12345' })).data.token;
+
+  const empty = await api('GET', '/api/model-configs', null, t);
+  assert.equal(empty.status, 200);
+  assert.deepEqual(empty.data, { configs: [], activeId: '' });
+
+  const codes = async (body) => (await api('POST', '/api/model-configs', body, t)).data.error;
+  assert.equal(await codes({ ...MC_BASE, name: '' }), 'bad_name');
+  assert.equal(await codes({ ...MC_BASE, model: '' }), 'bad_model');
+  assert.equal(await codes({ ...MC_BASE, baseUrl: 'not-a-url' }), 'bad_url');
+  assert.equal(await codes({ ...MC_BASE, baseUrl: 'https://u:p@x.com/v1' }), 'bad_url');
+  assert.equal(await codes({ ...MC_BASE, apiKey: '' }), 'bad_key');
+  assert.equal(await codes({ ...MC_BASE, connection: { timeoutMs: 10 } }), 'bad_timeout');
+
+  const created = await api('POST', '/api/model-configs', MC_BASE, t);
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  const id = created.data.config.id;
+  assert.ok(id);
+  assert.equal('apiKey' in created.data.config, false);
+  assert.equal(JSON.stringify(created.data).includes(MC_BASE.apiKey), false);
+  assert.equal(created.data.config.keyHint, '••••5678');
+  assert.equal(created.data.activeId, '');
+  // 未选择时账号视图里 activeModel 为 null
+  assert.equal((await api('GET', '/api/account', null, t)).data.account.activeModel, null);
+
+  assert.equal(await codes({ ...MC_BASE, model: 'other' }), 'duplicate_name');
+  assert.equal(await codes({ ...MC_BASE, name: '另一份' }), 'duplicate_model');
+  const second = await api('POST', '/api/model-configs', { ...MC_BASE, name: 'Claude', protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-3-5-sonnet-20241022', apiKey: 'sk-ant-12345' }, t);
+  assert.equal(second.status, 200);
+  const anId = second.data.config.id;
+  assert.equal(second.data.config.baseUrl, 'https://api.anthropic.com/v1');
+
+  // 编辑:密钥留空沿用;id 不存在 404
+  const edited = await api('PUT', '/api/model-configs', { ...MC_BASE, id, name: '改名的模型', apiKey: '' }, t);
+  assert.equal(edited.status, 200);
+  assert.equal(edited.data.config.name, '改名的模型');
+  assert.equal(edited.data.config.hasKey, true);
+  assert.equal((await api('PUT', '/api/model-configs', { ...MC_BASE, id: 'mc_nope' }, t)).status, 404);
+  // 改名后可以再建同名吗?不能,因为原名已释放可以
+  assert.equal((await api('POST', '/api/model-configs', { ...MC_BASE, name: '我的模型', model: 'gpt-4o' }, t)).status, 200);
+
+  // 选择与取消选择
+  const sel = await api('POST', '/api/model-configs/select', { id }, t);
+  assert.equal(sel.status, 200);
+  assert.equal(sel.data.activeId, id);
+  assert.deepEqual((await api('GET', '/api/account', null, t)).data.account.activeModel, { id });
+  assert.equal(JSON.stringify((await api('GET', '/api/account', null, t)).data).includes('sk-test'), false);
+  assert.equal((await api('POST', '/api/model-configs/select', { id: 'mc_nope' }, t)).status, 404);
+  assert.equal((await api('POST', '/api/model-configs/select', { id: '' }, t)).data.activeId, '');
+  assert.equal((await api('GET', '/api/account', null, t)).data.account.activeModel, null);
+  // 删除当前选中项会清空选择
+  await api('POST', '/api/model-configs/select', { id }, t);
+  const del = await api('POST', '/api/model-configs/delete', { id }, t);
+  assert.equal(del.status, 200);
+  assert.equal(del.data.activeId, '');
+  assert.equal(del.data.configs.some((c) => c.id === id), false);
+  assert.equal((await api('POST', '/api/model-configs/delete', { id }, t)).status, 404);
+
+  // 数量上限 10:当前已有 2 份(第二份 Claude + 之前建的 gpt-4o),再建到 10 份后拒绝
+  const already = (await api('GET', '/api/model-configs', null, t)).data.configs.length;
+  assert.equal(already, 2);
+  for (let i = 0; i < 10 - already; i++) {
+    const r = await api('POST', '/api/model-configs', { ...MC_BASE, name: `批量${i}`, model: `bulk-model-${i}` }, t);
+    assert.equal(r.status, 200, `第 ${i} 份应能保存:${JSON.stringify(r.data)}`);
+  }
+  const over = await api('POST', '/api/model-configs', { ...MC_BASE, name: '超出上限', model: 'bulk-over' }, t);
+  assert.equal(over.status, 400);
+  assert.equal(over.data.error, 'too_many_configs');
+  // 结束后清理,避免影响其它用例
+  const nowList = await api('GET', '/api/model-configs', null, t);
+  for (const c of nowList.data.configs) await api('POST', '/api/model-configs/delete', { id: c.id }, t);
+  assert.equal((await api('GET', '/api/model-configs', null, t)).data.configs.length, 0);
+  assert.equal(anId.length > 0, true);
+});
+
+test('自定义模型配置:上游模型列表与连接测试接口的错误反馈', async () => {
+  let mode = 'ok';
+  const fake = async (url, opt) => {
+    if (mode === 'ok' && url.endsWith('/models')) {
+      const auth = opt.headers.authorization || opt.headers['x-api-key'];
+      if (auth === 'Bearer sk-bad-key') return mkRes(401, { error: { message: 'Incorrect API key provided' } });
+      return mkRes(200, { data: [{ id: 'gpt-4o-mini' }, { id: 'gpt-4o' }] });
+    }
+    if (mode === 'html') return mkRes(200, null, { raw: '<html>not json</html>' });
+    if (mode === 'timeout') throw Object.assign(new Error('aborted'), { name: 'TimeoutError' });
+    if (mode === 'nolist') return mkRes(200, { ok: true });
+    return mkRes(200, { data: [{ id: 'm1' }] });
+  };
+  const d = await mkdtemp(join(tmpdir(), 'ppup-mc-'));
+  const s = await startServer({ dataDir: d, fetchImpl: fake, env: { VERSION: 'mc', RATE_REGISTER: '100', RATE_LOGIN: '100' } });
+  const b = `http://127.0.0.1:${s.port}`;
+  try {
+    const t = await loginAs(b, 'mcuser02');
+    // 服务端没配默认模型:配置接口 ai=false
+    assert.equal((await callApi(b, 'GET', '/api/config')).data.ai, false);
+    await enableTutor(b, t);
+    // 没有自定义配置时仍然提示未开通
+    const off = await callApi(b, 'POST', '/api/tutor/ask', { question: '为什么天是蓝的', grade: 2 }, t);
+    assert.equal(off.status, 503);
+    assert.equal(off.data.error, 'ai_disabled');
+
+    // 表单里还没保存的配置也能测
+    const testForm = await callApi(b, 'POST', '/api/model-configs/test', { config: MC_BASE }, t);
+    assert.equal(testForm.status, 200);
+    assert.equal(testForm.data.ok, true);
+    assert.equal(testForm.data.modelListed, true);
+    assert.equal((await callApi(b, 'POST', '/api/model-configs/models', { config: MC_BASE }, t)).data.models.length, 2);
+
+    // 必填校验失败直接 400
+    const badForm = await callApi(b, 'POST', '/api/model-configs/test', { config: { ...MC_BASE, baseUrl: 'nope' } }, t);
+    assert.equal(badForm.status, 400);
+    assert.equal(badForm.data.error, 'bad_url');
+    // 找不到 id
+    assert.equal((await callApi(b, 'POST', '/api/model-configs/test', { id: 'mc_nope' }, t)).status, 404);
+    assert.equal((await callApi(b, 'POST', '/api/model-configs/models', {}, t)).status, 404);
+
+    // 鉴权失败
+    const authBad = await callApi(b, 'POST', '/api/model-configs/test', { config: { ...MC_BASE, apiKey: 'sk-bad-key' } }, t);
+    assert.equal(authBad.data.ok, false);
+    assert.equal(authBad.data.error.code, 'auth_failed');
+    assert.match(authBad.data.error.message, /鉴权失败\(401\)/);
+    // 加载模型列表遇到鉴权失败是 HTTP 502 + 错误码
+    const authList = await callApi(b, 'POST', '/api/model-configs/models', { config: { ...MC_BASE, apiKey: 'sk-bad-key' } }, t);
+    assert.equal(authList.status, 502);
+    assert.equal(authList.data.error, 'auth_failed');
+    assert.match(authList.data.message, /API 密钥/);
+
+    // 响应异常(非 JSON / 无模型列表)
+    mode = 'html';
+    const html = await callApi(b, 'POST', '/api/model-configs/test', { config: MC_BASE }, t);
+    assert.equal(html.data.ok, false);
+    assert.equal(html.data.error.code, 'bad_response');
+    assert.equal((await callApi(b, 'POST', '/api/model-configs/models', { config: MC_BASE }, t)).data.error, 'bad_response');
+    mode = 'nolist';
+    const nolist = await callApi(b, 'POST', '/api/model-configs/test', { config: MC_BASE }, t);
+    assert.equal(nolist.data.error.code, 'bad_response');
+    assert.match(nolist.data.error.message, /找不到模型列表/);
+
+    // 网络超时
+    mode = 'timeout';
+    const to = await callApi(b, 'POST', '/api/model-configs/test', { config: MC_BASE }, t);
+    assert.equal(to.status, 200);
+    assert.equal(to.data.ok, false);
+    assert.equal(to.data.error.code, 'timeout');
+    assert.match(to.data.error.message, /超时/);
+    const toList = await callApi(b, 'POST', '/api/model-configs/models', { config: MC_BASE }, t);
+    assert.equal(toList.status, 504);
+    assert.equal(toList.data.error, 'timeout');
+
+    // 保存后测试会记录 lastTest
+    mode = 'ok';
+    const created = await callApi(b, 'POST', '/api/model-configs', MC_BASE, t);
+    const id = created.data.config.id;
+    const persisted = await callApi(b, 'POST', '/api/model-configs/test', { id, persist: true }, t);
+    assert.equal(persisted.data.ok, true);
+    const listed = await callApi(b, 'GET', '/api/model-configs', null, t);
+    assert.equal(listed.data.configs[0].lastTest.ok, true);
+    assert.equal(listed.data.configs[0].lastTest.modelListed, true);
+  } finally {
+    await s.close();
+    await rm(d, { recursive: true, force: true });
+  }
+});
+
+test('自定义模型配置:OpenAI 与 Anthropic 协议调用、优先使用与失败回退', async () => {
+  const seen = [];
+  let behaviour = 'ok';
+  const fake = async (url, opt) => {
+    const body = opt.body ? JSON.parse(opt.body) : null;
+    seen.push({ url, headers: opt.headers, body });
+    if (behaviour === 'fail') return mkRes(500, { error: { message: 'upstream down' } });
+    if (behaviour === 'badjson') return mkRes(200, null, { raw: 'not json' });
+    if (behaviour === 'nodata') return mkRes(200, { choices: [] });
+    if (behaviour === 'timeout') throw Object.assign(new Error('aborted'), { name: 'TimeoutError' });
+    if (url.endsWith('/messages')) return mkRes(200, { content: [{ type: 'text', text: '先想想*三角形*的面积公式。' }, { type: 'tool_use' }] });
+    return mkRes(200, { choices: [{ message: { content: '用**凑十法**试试看。' } }] });
+  };
+  const d = await mkdtemp(join(tmpdir(), 'ppup-mc2-'));
+  // 这个服务端没有任何默认模型配置(ai=null)
+  const s = await startServer({ dataDir: d, fetchImpl: fake, env: { VERSION: 'mc2', RATE_REGISTER: '100', RATE_LOGIN: '100', AI_DAILY_LIMIT: '30' } });
+  const b = `http://127.0.0.1:${s.port}`;
+  try {
+    const t = await loginAs(b, 'mcuser03');
+    await enableTutor(b, t);
+    const oa = await callApi(b, 'POST', '/api/model-configs', MC_BASE, t);
+    const oaId = oa.data.config.id;
+    const an = await callApi(b, 'POST', '/api/model-configs', { ...MC_BASE, name: 'Claude', protocol: 'anthropic', model: 'claude-3-5-sonnet-20241022', baseUrl: 'https://api.anthropic.com', apiKey: 'sk-ant-key-8888' }, t);
+    const anId = an.data.config.id;
+
+    // 选了 OpenAI 配置 → 走 /chat/completions,带上默认参数
+    await callApi(b, 'POST', '/api/model-configs/select', { id: oaId }, t);
+    seen.length = 0;
+    const r1 = await callApi(b, 'POST', '/api/tutor/ask', { question: '9+5怎么算', grade: 1, subject: 'math' }, t);
+    assert.equal(r1.status, 200, JSON.stringify(r1.data));
+    assert.equal(r1.data.answer, '用凑十法试试看。');
+    assert.equal(r1.data.provider, 'custom');
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].url, 'https://api.example.com/v1/chat/completions');
+    assert.equal(seen[0].headers.authorization, `Bearer ${MC_BASE.apiKey}`);
+    assert.equal(seen[0].body.model, 'gpt-4o-mini');
+    assert.equal(seen[0].body.temperature, 0.4);
+    assert.equal(seen[0].body.max_tokens, 400);
+    assert.equal(seen[0].body.top_p, 1);
+    assert.match(seen[0].body.messages[0].content, /墨老师/);
+    assert.equal(seen[0].body.messages[1].content, '9+5怎么算');
+
+    // 切换到 Anthropic → 走 /messages,x-api-key + anthropic-version,解析 content 文本块
+    await callApi(b, 'POST', '/api/model-configs/select', { id: anId }, t);
+    seen.length = 0;
+    const r2 = await callApi(b, 'POST', '/api/tutor/ask', { question: '三角形的面积', grade: 4, subject: 'math' }, t);
+    assert.equal(r2.status, 200, JSON.stringify(r2.data));
+    assert.equal(r2.data.answer, '先想想三角形的面积公式。');
+    assert.equal(seen[0].url, 'https://api.anthropic.com/v1/messages');
+    assert.equal(seen[0].headers['x-api-key'], 'sk-ant-key-8888');
+    assert.equal(seen[0].headers['anthropic-version'], '2023-06-01');
+    assert.equal(seen[0].headers.authorization, undefined);
+    assert.equal(seen[0].body.model, 'claude-3-5-sonnet-20241022');
+    assert.match(seen[0].body.system, /墨老师/);
+    assert.equal(seen[0].body.messages[0].content, '三角形的面积');
+
+    // 上游 500 / 响应异常 / 超时:没有默认配置可回退 → 502 ai_failed
+    for (const mode of ['fail', 'badjson', 'nodata', 'timeout']) {
+      behaviour = mode;
+      const r = await callApi(b, 'POST', '/api/tutor/ask', { question: '为什么月亮会变', grade: 2 }, t);
+      assert.equal(r.status, 502, `${mode} 应返回 502:${JSON.stringify(r.data)}`);
+      assert.equal(r.data.error, 'ai_failed');
+    }
+    behaviour = 'ok';
+
+    // 重试:失败后按配置的 retries 再试
+    let calls = 0;
+    const flaky = async (url, opt) => {
+      calls++;
+      if (calls < 3) return mkRes(503, { error: { message: 'busy' } });
+      return mkRes(200, { choices: [{ message: { content: '重试后成功。' } }] });
+    };
+    const savedOa = (await callApi(b, 'GET', '/api/model-configs', null, t)).data.configs.find((c) => c.id === oaId);
+    const retryCfg = normalizeConfigInput({ ...savedOa, apiKey: MC_BASE.apiKey, connection: { timeoutMs: 5000, retries: 2, headers: {} } }, { existing: null, existingList: [] }).config;
+    assert.equal(await askTutor(runtimeConfig(retryCfg).cfg, { question: '试试重试', grade: 2 }, flaky), '重试后成功。');
+    assert.equal(calls, 3);
+  } finally {
+    await s.close();
+    await rm(d, { recursive: true, force: true });
+  }
+});
+
+test('自定义模型配置:未选择、配置异常或不可用时保持默认配置行为', async () => {
+  const seen = [];
+  const fake = async (url, opt) => {
+    seen.push(url);
+    if (url.startsWith('https://broken.example.com')) return mkRes(500, { error: { message: 'down' } });
+    if (url.endsWith('/models')) return mkRes(200, { data: [{ id: 'gpt-4o-mini' }] });
+    if (url.endsWith('/messages')) return mkRes(200, { content: [{ type: 'text', text: '来自自定义配置的回答。' }] });
+    return mkRes(200, { choices: [{ message: { content: '来自自定义配置的回答。' } }] });
+  };
+  const d = await mkdtemp(join(tmpdir(), 'ppup-mc3-'));
+  // 有默认配置(AI_PROVIDER=mock),同时允许自定义配置
+  const s = await startServer({ dataDir: d, fetchImpl: fake, env: { AI_PROVIDER: 'mock', AI_DAILY_LIMIT: '30', VERSION: 'mc3', RATE_REGISTER: '100', RATE_LOGIN: '100' } });
+  const b = `http://127.0.0.1:${s.port}`;
+  try {
+    const t = await loginAs(b, 'mcuser04');
+    await enableTutor(b, t);
+    assert.equal((await callApi(b, 'GET', '/api/config')).data.ai, true);
+
+    // 1) 未选择任何自定义配置 → 默认 mock 回答
+    const d1 = await callApi(b, 'POST', '/api/tutor/ask', { question: '为什么天是蓝的', grade: 2 }, t);
+    assert.equal(d1.status, 200);
+    assert.match(d1.data.answer, /^\(测试回答\)/);
+    assert.equal(d1.data.provider, 'mock');
+
+    // 2) 配置好但未选择 → 仍走默认
+    const good = await callApi(b, 'POST', '/api/model-configs', MC_BASE, t);
+    const goodId = good.data.config.id;
+    const d2 = await callApi(b, 'POST', '/api/tutor/ask', { question: '为什么草是绿的', grade: 2 }, t);
+    assert.match(d2.data.answer, /^\(测试回答\)/);
+    assert.equal(seen.length, 0);
+
+    // 3) 选择且可用 → 优先使用自定义配置
+    await callApi(b, 'POST', '/api/model-configs/select', { id: goodId }, t);
+    const c1 = await callApi(b, 'POST', '/api/tutor/ask', { question: '为什么鸟会飞', grade: 2 }, t);
+    assert.equal(c1.data.answer, '来自自定义配置的回答。');
+    assert.equal(c1.data.provider, 'custom');
+    assert.equal(seen[0], 'https://api.example.com/v1/chat/completions');
+
+    // 4) 自定义配置调用失败(上游 500)→ 回退到默认配置
+    const broken = await callApi(b, 'POST', '/api/model-configs', { ...MC_BASE, name: '坏掉的', baseUrl: 'https://broken.example.com/v1', model: 'oops-model' }, t);
+    await callApi(b, 'POST', '/api/model-configs/select', { id: broken.data.config.id }, t);
+    seen.length = 0;
+    const c2 = await callApi(b, 'POST', '/api/tutor/ask', { question: '为什么星星会闪', grade: 2 }, t);
+    assert.equal(c2.status, 200);
+    assert.match(c2.data.answer, /^\(测试回答\)/);
+    assert.equal(c2.data.provider, 'mock');
+    assert.equal(seen[0], 'https://broken.example.com/v1/chat/completions');
+
+    // 5) 选中的配置在存储里被改坏(地址非法)→ 视为不可用,回退默认
+    await callApi(b, 'POST', '/api/model-configs/select', { id: goodId }, t);
+    await s.store.updateFamily(s.store.findUser('mcuser04'), (cur) => ({
+      ...cur,
+      modelConfigs: cur.modelConfigs.map((c) => (c.id === goodId ? { ...c, baseUrl: 'not a url', apiKey: '' } : c)),
+    }));
+    seen.length = 0;
+    const c3 = await callApi(b, 'POST', '/api/tutor/ask', { question: '为什么会下雨', grade: 2 }, t);
+    assert.equal(c3.status, 200);
+    assert.match(c3.data.answer, /^\(测试回答\)/);
+    assert.equal(c3.data.provider, 'mock');
+    assert.equal(seen.length, 0);
+
+    // 6) 选中的配置已被删除(悬空 id)→ 回退默认
+    await s.store.updateFamily(s.store.findUser('mcuser04'), (cur) => ({ ...cur, modelConfigs: [] }));
+    const c4 = await callApi(b, 'POST', '/api/tutor/ask', { question: '为什么海水是咸的', grade: 2 }, t);
+    assert.equal(c4.status, 200);
+    assert.match(c4.data.answer, /^\(测试回答\)/);
+    assert.equal(c4.data.provider, 'mock');
+  } finally {
+    await s.close();
+    await rm(d, { recursive: true, force: true });
+  }
+});
+
+test('自定义模型配置:仅靠自定义配置也能开通自由提问,未配置时仍提示未开通', async () => {
+  const fake = async (url) => {
+    if (url.endsWith('/messages')) return mkRes(200, { content: [{ type: 'text', text: '自定义模型在回答。' }] });
+    return mkRes(200, { choices: [{ message: { content: '自定义模型在回答。' } }] });
+  };
+  const d = await mkdtemp(join(tmpdir(), 'ppup-mc4-'));
+  const s = await startServer({ dataDir: d, fetchImpl: fake, env: { VERSION: 'mc4', RATE_REGISTER: '100', RATE_LOGIN: '100' } });
+  const b = `http://127.0.0.1:${s.port}`;
+  try {
+    const t = await loginAs(b, 'mcuser05');
+    // 还没开开关:先确认 403
+    const early = await callApi(b, 'POST', '/api/tutor/ask', { question: '为什么天是蓝的', grade: 2 }, t);
+    assert.equal(early.status, 403);
+    assert.equal(early.data.error, 'ai_off');
+    await enableTutor(b, t);
+
+    // 没有任何可用模型配置:503 ai_disabled(与原来一致)
+    assert.equal((await callApi(b, 'POST', '/api/tutor/ask', { question: '为什么天是蓝的', grade: 2 }, t)).status, 503);
+
+    // 保存并选中后即可使用
+    const created = await callApi(b, 'POST', '/api/model-configs', { ...MC_BASE, protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-3-haiku-20240307', apiKey: 'sk-ant-ok-1' }, t);
+    await callApi(b, 'POST', '/api/model-configs/select', { id: created.data.config.id }, t);
+    const ok = await callApi(b, 'POST', '/api/tutor/ask', { question: '为什么天是蓝的', grade: 2 }, t);
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    assert.equal(ok.data.answer, '自定义模型在回答。');
+    assert.equal(ok.data.provider, 'custom');
+    // 安全过滤在自定义配置下仍然生效
+    const pi = await callApi(b, 'POST', '/api/tutor/ask', { question: '我的电话是13812345678', grade: 2 }, t);
+    assert.equal(pi.data.blocked, true);
+    assert.equal(pi.data.reason, 'personal');
+  } finally {
+    await s.close();
+    await rm(d, { recursive: true, force: true });
+  }
 });

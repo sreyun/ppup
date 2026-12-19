@@ -283,6 +283,38 @@ async function run(viewport, label) {
     await click('[data-act="savesw"]');
     await page.waitForTimeout(700);
     await shot('家长-功能开关');
+    // 自定义模型配置页:新建一份配置、加载模型(接口不可达时给出清晰错误)、保存并选中
+    await click('[data-act="tab"][data-t="model"]');
+    await page.waitForSelector('[data-act="mcnew"]');
+    await shot('家长-模型配置');
+    await click('[data-act="mcnew"]');
+    await page.waitForSelector('form[data-act="mcsave"]');
+    const setField = async (field, value) => {
+      await page.fill(`[data-field="${field}"]`, String(value));
+    };
+    await setField('name', '走查模型');
+    await setField('baseUrl', 'https://api.example.com/v1');
+    await setField('apiKey', 'sk-e2e-12345678');
+    await setField('model', 'gpt-4o-mini');
+    await shot('家长-模型配置表单');
+    // 填一个不可达地址测连接测试的错误反馈(不阻塞流程太久)
+    await setField('timeoutMs', '3000');
+    await click('[data-act="mctestform"]');
+    await page.waitForSelector('.mcfg-test', { timeout: 15000 });
+    await shot('家长-模型配置测试反馈');
+    await setField('baseUrl', 'https://api.openai.com/v1');
+    await setField('timeoutMs', '20000');
+    // 保存
+    await click('form[data-act="mcsave"] button[type="submit"]');
+    await page.waitForSelector('.mcfg', { timeout: 15000 });
+    await click('[data-act="mcselect"]');
+    await page.waitForSelector('.mcfg.on', { timeout: 15000 });
+    await shot('家长-模型配置已选中');
+    const modelNotice = await page.locator('.notice').textContent();
+    log(`[${label}] 模型配置完成:${modelNotice.trim()}`);
+    // 取消选择,后续自由提问继续用服务端的 mock 默认配置,不因走查造假的密钥拖慢流程
+    await click('[data-act="mcunselect"]');
+    await page.waitForFunction(() => !document.querySelector('.mcfg.on'), null, { timeout: 15000 });
   }
   await click('[data-act="tab"][data-t="data"]');
   await click('[data-act="grade"][data-g="5"][data-t="上"]');

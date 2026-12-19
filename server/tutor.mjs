@@ -1,8 +1,10 @@
 // 墨老师自由提问:把孩子的问题交给大模型,回答前后都做儿童安全处理。
-// 支持两类接口(环境变量配置):
-//   AI_PROVIDER=gemini  —— Gemini Interactions API(AI_API_KEY,默认模型 gemini-4-hydrogen)
-//   AI_PROVIDER=openai  —— OpenAI 兼容的 /chat/completions(AI_BASE_URL、AI_API_KEY、AI_MODEL),可接国内大模型
-//   AI_PROVIDER=mock    —— 固定回答,只用于测试与流水线走查
+// 支持三类接口(环境变量配置,或家长账号里的自定义模型配置):
+//   AI_PROVIDER=gemini    —— Gemini Interactions API(AI_API_KEY,默认模型 gemini-4-hydrogen)
+//   AI_PROVIDER=openai    —— OpenAI 兼容的 /chat/completions(AI_BASE_URL、AI_API_KEY、AI_MODEL),可接国内大模型
+//   AI_PROVIDER=anthropic —— Anthropic 标准协议的 /messages(x-api-key + anthropic-version)
+//   AI_PROVIDER=mock      —— 固定回答,只用于测试与流水线走查
+// 自定义配置可额外带 timeoutMs / retries / headers / params(温度、最大输出、topP)。
 // 没有配置时功能关闭,前端会隐藏入口。
 
 const GRADE_CN = { 1: '一', 2: '二', 3: '三', 4: '四', 5: '五' };
@@ -13,6 +15,7 @@ export function aiConfig(env = process.env) {
   const key = env.AI_API_KEY || env.GEMINI_API_KEY || '';
   if (provider === 'mock') return { provider: 'mock', model: 'mock' };
   if (provider === 'openai' && key && env.AI_BASE_URL) return { provider, key, baseUrl: env.AI_BASE_URL.replace(/\/+$/, ''), model: env.AI_MODEL || 'gpt-4o-mini' };
+  if (provider === 'anthropic' && key && env.AI_BASE_URL) return { provider, key, baseUrl: env.AI_BASE_URL.replace(/\/+$/, ''), model: env.AI_MODEL || 'claude-3-5-sonnet-20241022' };
   if ((provider === 'gemini' || !provider) && key) return { provider: 'gemini', key, baseUrl: (env.AI_BASE_URL || 'https://generativelanguage.googleapis.com/v1').replace(/\/+$/, ''), model: env.AI_MODEL || 'gemini-4-hydrogen' };
   return null;
 }
@@ -90,32 +93,123 @@ async function callGemini(cfg, sys, question, fetchImpl) {
   return texts.join('') || data.output_text || '';
 }
 
+const DEFAULT_TIMEOUT_MS = 20000;
+const DEFAULT_ANTHROPIC_VERSION = '2023-06-01';
+
+function timeoutSignal(ms) {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+  const c = new AbortController();
+  setTimeout(() => c.abort(), ms);
+  return c.signal;
+}
+
+function httpFail(tag, res) {
+  const err = new Error(`${tag} ${res.status}`);
+  err.status = res.status || 0;
+  return err;
+}
+
+function badResponse(tag) {
+  const err = new Error(`${tag} 响应内容异常`);
+  err.status = 502;
+  err.code = 'bad_response';
+  return err;
+}
+
+// 默认参数与环境变量配置保持原样(温度 0.4、最多 400 字、不带 top_p);
+// 自定义配置带 params 时按配置覆盖,并附上 top_p。
+function buildParams(cfg) {
+  const custom = !!(cfg && cfg.params);
+  const p = (cfg && cfg.params) || {};
+  const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+  return { custom, temperature: num(p.temperature, 0.4), maxTokens: num(p.maxTokens, 400), topP: custom ? num(p.topP, 1) : null };
+}
+
 async function callOpenAI(cfg, sys, question, fetchImpl) {
+  const p = buildParams(cfg);
+  const body = {
+    model: cfg.model,
+    temperature: p.temperature,
+    max_tokens: p.maxTokens,
+    messages: [
+      { role: 'system', content: sys },
+      { role: 'user', content: question },
+    ],
+  };
+  if (p.topP !== null) body.top_p = p.topP;
   const res = await fetchImpl(`${cfg.baseUrl}/chat/completions`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.key}` },
-    body: JSON.stringify({
-      model: cfg.model,
-      temperature: 0.4,
-      max_tokens: 400,
-      messages: [
-        { role: 'system', content: sys },
-        { role: 'user', content: question },
-      ],
-    }),
-    signal: AbortSignal.timeout(20000),
+    headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${cfg.key}`, ...(cfg.headers || {}) },
+    body: JSON.stringify(body),
+    signal: timeoutSignal(cfg.timeoutMs || DEFAULT_TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error(`openai ${res.status}`);
+  if (!res.ok) throw httpFail('openai', res);
   const data = await res.json();
-  return (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+  const raw = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+  if (!raw && p.custom) throw badResponse('openai');
+  return raw;
+}
+
+// Anthropic 标准协议:POST {baseUrl}/messages,x-api-key + anthropic-version,system 单独成字段
+async function callAnthropic(cfg, sys, question, fetchImpl) {
+  const p = buildParams(cfg);
+  const body = {
+    model: cfg.model,
+    system: sys,
+    max_tokens: p.maxTokens,
+    temperature: p.temperature,
+    messages: [{ role: 'user', content: question }],
+  };
+  if (p.topP !== null) body.top_p = p.topP;
+  const headers = {
+    'content-type': 'application/json',
+    accept: 'application/json',
+    'anthropic-version': DEFAULT_ANTHROPIC_VERSION,
+    'x-api-key': cfg.key,
+    ...(cfg.headers || {}),
+  };
+  const res = await fetchImpl(`${cfg.baseUrl}/messages`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    signal: timeoutSignal(cfg.timeoutMs || DEFAULT_TIMEOUT_MS),
+  });
+  if (!res.ok) throw httpFail('anthropic', res);
+  const data = await res.json();
+  const blocks = data && Array.isArray(data.content) ? data.content : [];
+  const raw = blocks
+    .filter((b) => b && b.type === 'text' && typeof b.text === 'string')
+    .map((b) => b.text)
+    .join('');
+  if (!raw) throw badResponse('anthropic');
+  return raw;
+}
+
+async function callOnce(cfg, sys, question, fetchImpl) {
+  if (cfg.provider === 'mock') return `(测试回答)这个问题问得好!我们先想一想:“${question.slice(0, 20)}”里最关键的是哪一步?你先试试看。`;
+  if (cfg.provider === 'openai') return callOpenAI(cfg, sys, question, fetchImpl);
+  if (cfg.provider === 'anthropic') return callAnthropic(cfg, sys, question, fetchImpl);
+  return callGemini(cfg, sys, question, fetchImpl);
 }
 
 export async function askTutor(cfg, { question, grade, subject, nickname }, fetchImpl = fetch) {
   const sys = systemPrompt({ grade, subject, nickname });
+  const retries = Math.max(0, Math.min(3, Number(cfg.retries) || 0));
   let raw;
-  if (cfg.provider === 'mock') raw = `(测试回答)这个问题问得好!我们先想一想:“${question.slice(0, 20)}”里最关键的是哪一步?你先试试看。`;
-  else if (cfg.provider === 'openai') raw = await callOpenAI(cfg, sys, question, fetchImpl);
-  else raw = await callGemini(cfg, sys, question, fetchImpl);
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      raw = await callOnce(cfg, sys, question, fetchImpl);
+      lastErr = null;
+      break;
+    } catch (e) {
+      lastErr = e;
+      const st = Number(e && e.status) || 0;
+      const retryable = !(e && e.code === 'bad_response') && (st === 0 || st === 429 || st >= 500);
+      if (attempt >= retries || !retryable) break;
+    }
+  }
+  if (lastErr) throw lastErr;
   const answer = cleanAnswer(raw);
   // 回答里也不应出现越界内容
   if (!answer || OFF_LIMITS.test(answer)) return '这个问题我先不回答啦。我们换一个学习上的问题吧!';

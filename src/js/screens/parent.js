@@ -20,6 +20,12 @@ import {
   changePassword,
   deleteAccount,
   cloudErrorText,
+  listModelConfigs,
+  saveModelConfig,
+  deleteModelConfig,
+  selectModelConfig,
+  fetchModelList,
+  testModelConnection,
 } from '../cloud.js';
 
 const TABS = [
@@ -30,6 +36,7 @@ const TABS = [
   ['wish', '心愿单', 'trophy'],
   ['memory', '记忆与对话', 'chat'],
   ['cloud', '账号与同步', 'cloud'],
+  ['model', '模型配置', 'sparkle'],
   ['data', '年级与数据', 'settings'],
 ];
 const SUBJECT_NAME = { math: '数学', chn: '语文', eng: '英语', poem: '古诗词' };
@@ -278,7 +285,229 @@ function cloudTab() {
     </section>`;
 }
 
-const BODIES = { overview, report, time: timeTab, voice: voiceTab, wish: wishTab, memory: memoryTab, cloud: cloudTab, data: dataTab };
+// ---------- 自定义模型配置 ----------
+const MC_PROTO = { openai: 'OpenAI 标准协议', anthropic: 'Anthropic 标准协议' };
+
+function headersToText(h) {
+  return Object.entries(h || {})
+    .map(([k, v]) => `${k}: ${v}`)
+    .join('\n');
+}
+
+function parseHeaders(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return { ok: true, headers: {} };
+  if (raw.startsWith('{')) {
+    try {
+      const obj = JSON.parse(raw);
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) return { ok: true, headers: obj };
+    } catch (_) {
+      return { ok: false, message: '自定义请求头的 JSON 格式不对' };
+    }
+  }
+  const out = {};
+  for (const line of raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+    const i = line.indexOf(':');
+    if (i <= 0) return { ok: false, message: `自定义请求头“${line}”格式不对,应为 名称: 值` };
+    out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return { ok: true, headers: out };
+}
+
+function mcEmptyForm() {
+  return { protocol: 'openai', name: '', model: '', baseUrl: '', apiKey: '', timeoutMs: 20000, retries: 0, headersText: '', temperature: 0.4, maxTokens: 400, topP: 1 };
+}
+
+function mcFormFromConfig(c) {
+  return {
+    protocol: c.protocol || 'openai',
+    name: c.name || '',
+    model: c.model || '',
+    baseUrl: c.baseUrl || '',
+    apiKey: '',
+    timeoutMs: c.connection ? c.connection.timeoutMs : 20000,
+    retries: c.connection ? c.connection.retries : 0,
+    headersText: headersToText(c.connection && c.connection.headers),
+    temperature: c.params ? c.params.temperature : 0.4,
+    maxTokens: c.params ? c.params.maxTokens : 400,
+    topP: c.params ? c.params.topP : 1,
+  };
+}
+
+function mcFormToConfig() {
+  const f = ctx.mc.form;
+  if (!f) return { ok: false, message: '表单已关闭' };
+  const hr = parseHeaders(f.headersText);
+  if (!hr.ok) return hr;
+  const num = (v, d) => (String(v ?? '').trim() === '' || !Number.isFinite(Number(v)) ? d : Number(v));
+  return {
+    ok: true,
+    config: {
+      name: String(f.name || '').trim(),
+      protocol: f.protocol,
+      model: String(f.model || '').trim(),
+      baseUrl: String(f.baseUrl || '').trim(),
+      apiKey: String(f.apiKey || ''),
+      timeoutMs: num(f.timeoutMs, 20000),
+      retries: num(f.retries, 0),
+      headers: hr.headers,
+      temperature: num(f.temperature, 0.4),
+      maxTokens: num(f.maxTokens, 400),
+      topP: num(f.topP, 1),
+    },
+  };
+}
+
+function mcTestHtml() {
+  const tc = ctx.mc.test;
+  if (!tc) return '';
+  if (tc.ok) {
+    const cnt = Array.isArray(tc.models) ? tc.models.length : 0;
+    const hit = tc.modelListed ? '当前模型在可用列表里' : '当前模型不在接口返回的列表里(仍可能可用)';
+    return `<div class="mcfg-test ok"><b>${esc(tc.label || '连接测试')}:连接成功</b><span>耗时 ${tc.latencyMs} 毫秒 · 接口返回 ${cnt} 个可用模型 · ${hit}</span></div>`;
+  }
+  const msg = (tc.error && tc.error.message) || '连接测试没有通过';
+  return `<div class="mcfg-test fail"><b>${esc(tc.label || '连接测试')}:连接失败</b><span>${esc(msg)}</span></div>`;
+}
+
+function modelTab() {
+  const cs = cloudSnapshot();
+  const cfg = cs.config;
+  const mc = ctx.mc;
+  const head = '<section class="panel cloud-card"><div class="panel-head"><h3>自定义模型配置</h3><span class="muted small">墨老师自由提问使用</span></div>';
+  if (!cs.configLoaded) return `${head}<p class="muted">正在检查云端服务…</p></section>`;
+  if (!cfg.accounts) {
+    return `${head}<p>当前是单机模式,自定义模型配置保存在家长账号里,需要先用项目自带的服务端启动:<code>npm start</code>。</p></section>`;
+  }
+  if (!cs.token || !cs.account) {
+    return `${head}<p>模型配置保存在家长账号里,API 密钥只存在服务端、不会回传到页面。请先登录家长账号。</p><div class="btns"><button class="btn primary" data-act="tab" data-t="cloud">${icon('user', { size: 16 })}去登录家长账号</button></div></section>`;
+  }
+
+  const defaults = cfg.ai ? `服务端已配置默认模型(每天 ${cfg.aiDaily} 次提问),未选择自定义配置时继续使用它。` : '服务端没有配置默认模型:选择一份可用的自定义配置后,墨老师自由提问才能使用。';
+  const active = mc.configs.find((c) => c.id === mc.activeId);
+  const rows = mc.configs
+    .map((c) => {
+      const on = c.id === mc.activeId;
+      const lt = c.lastTest;
+      const ltHtml = lt
+        ? lt.ok
+          ? `<span class="tag ok">上次测试通过 · ${Number(lt.latencyMs) || 0}ms</span>`
+          : `<span class="tag hot">上次测试失败</span> <span class="small muted">${esc(lt.message || '')}</span>`
+        : '';
+      const busyTest = mc.busy === `test:${c.id}`;
+      return `<div class="mcfg ${on ? 'on' : ''}">
+        <div class="mcfg-main">
+          <div class="mcfg-title"><b>${esc(c.name)}</b>${on ? '<span class="tag ok">当前使用</span>' : ''}<span class="tag">${esc(MC_PROTO[c.protocol] || c.protocol)}</span></div>
+          <div class="mcfg-meta"><span>模型 <code>${esc(c.model)}</code></span><span>接口 <code>${esc(c.baseUrl)}</code></span><span>密钥 ${esc(c.keyHint || '已保存')}</span><span>超时 ${c.connection.timeoutMs} ms · 重试 ${c.connection.retries} 次</span><span>温度 ${c.params.temperature} · 最多 ${c.params.maxTokens} 字</span></div>
+          ${ltHtml ? `<div class="mcfg-meta">${ltHtml}${lt.at ? ` <span class="muted small">${fmtTime(lt.at)}</span>` : ''}</div>` : ''}
+        </div>
+        <div class="row-btns">
+          ${on ? `<button class="btn ghost sm" data-act="mcunselect" ${mc.busy ? 'disabled' : ''}>取消选择</button>` : `<button class="btn primary sm" data-act="mcselect" data-id="${esc(c.id)}" ${mc.busy ? 'disabled' : ''}>设为当前</button>`}
+          <button class="btn secondary sm" data-act="mctest" data-id="${esc(c.id)}" ${mc.busy ? 'disabled' : ''}>${busyTest ? '测试中…' : '连接测试'}</button>
+          <button class="btn secondary sm" data-act="mcedit" data-id="${esc(c.id)}" ${mc.busy ? 'disabled' : ''}>编辑</button>
+          <button class="btn ghost sm" data-act="mcdel" data-id="${esc(c.id)}" ${mc.busy ? 'disabled' : ''}>删除</button>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  const listHtml = `<section class="panel cloud-card">
+    <div class="panel-head"><h3>已保存的配置</h3><span class="muted small">${active ? `当前使用:${esc(active.name)}` : '当前未选择自定义配置,使用默认模型'}</span></div>
+    <p class="small muted">${esc(defaults)} 调用时优先使用选中的自定义配置;未选择、配置异常或调用失败时会自动回退到默认配置。</p>
+    ${rows || '<p class="muted">还没有自定义配置。点下方“新建配置”开始。</p>'}
+    <div class="btns"><button class="btn primary" data-act="mcnew" ${mc.busy || mc.configs.length >= 10 ? 'disabled' : ''}>${icon('plus', { size: 16 })}新建配置</button></div>
+  </section>`;
+
+  let formHtml = '';
+  if (mc.editingId !== null && mc.form) {
+    const f = mc.form;
+    const editing = !!mc.editingId;
+    const editingCfg = editing ? mc.configs.find((c) => c.id === mc.editingId) : null;
+    const models = Array.isArray(mc.models) ? mc.models : null;
+    formHtml = `<section class="panel form cloud-card">
+      <form data-act="mcsave" data-evt="submit" autocomplete="off">
+      <div class="panel-head"><h3>${editing ? `编辑配置:${esc(editingCfg ? editingCfg.name : '')}` : '新建配置'}</h3><span class="muted small">${editing ? 'API 密钥留空表示继续使用已保存的密钥' : '带 * 的为必填项'}</span></div>
+      ${mc.error ? `<div class="mcfg-test fail"><span>${esc(mc.error)}</span></div>` : ''}
+      <div class="field-row">
+        <label class="field"><span>标准协议 *</span>
+          <select data-act="mcfield" data-evt="change" data-field="protocol">
+            <option value="openai" ${f.protocol === 'openai' ? 'selected' : ''}>OpenAI 协议(/chat/completions)</option>
+            <option value="anthropic" ${f.protocol === 'anthropic' ? 'selected' : ''}>Anthropic 协议(/messages)</option>
+          </select>
+        </label>
+        <label class="field"><span>显示名称 *</span><input data-act="mcfield" data-evt="input" data-field="name" value="${esc(f.name)}" maxlength="30" placeholder="例如:我的通义千问"></label>
+      </div>
+      <div class="field-row">
+        <label class="field"><span>接口地址 *</span><input data-act="mcfield" data-evt="input" data-field="baseUrl" value="${esc(f.baseUrl)}" maxlength="300" placeholder="例如 https://api.openai.com/v1(只填域名会自动补 /v1)"></label>
+        <label class="field"><span>API 密钥 *</span><input data-act="mcfield" data-evt="input" data-field="apiKey" type="password" autocomplete="off" value="${esc(f.apiKey)}" maxlength="300" placeholder="${editing ? '留空表示沿用已保存的密钥' : '只保存在服务端,不会回传到页面'}"></label>
+      </div>
+      <div class="field-row">
+        <label class="field"><span>模型标识 *</span><input id="mcModel" data-act="mcfield" data-evt="input" data-field="model" value="${esc(f.model)}" maxlength="100" placeholder="例如 gpt-4o-mini、claude-3-5-sonnet-20241022"></label>
+        <label class="field"><span>可用模型(可选)</span>
+          <select data-act="mcmodel" data-evt="change" ${mc.busy === 'models' ? 'disabled' : ''}>
+            <option value="">${mc.busy === 'models' ? '正在加载…' : models ? `已加载 ${models.length} 个,点此选择` : '先点下方“加载可用模型”'}</option>
+            ${(models || []).map((m) => `<option value="${esc(m.id)}" ${m.id === f.model ? 'selected' : ''}>${esc(m.name ? `${m.id}(${m.name})` : m.id)}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      ${mc.modelsError ? `<div class="mcfg-test fail"><span>${esc(mc.modelsError)}</span></div>` : ''}
+      <div class="field-row">
+        <label class="field"><span>超时时间(毫秒,3000-60000)</span><input data-act="mcfield" data-evt="input" data-field="timeoutMs" type="number" min="3000" max="60000" step="1000" value="${esc(f.timeoutMs)}"></label>
+        <label class="field"><span>失败重试次数(0-3)</span><input data-act="mcfield" data-evt="input" data-field="retries" type="number" min="0" max="3" step="1" value="${esc(f.retries)}"></label>
+      </div>
+      <div class="field-row">
+        <label class="field"><span>温度(0-2)</span><input data-act="mcfield" data-evt="input" data-field="temperature" type="number" min="0" max="2" step="0.1" value="${esc(f.temperature)}"></label>
+        <label class="field"><span>最大输出长度(50-2000)</span><input data-act="mcfield" data-evt="input" data-field="maxTokens" type="number" min="50" max="2000" step="50" value="${esc(f.maxTokens)}"></label>
+        <label class="field"><span>核采样 topP(0-1)</span><input data-act="mcfield" data-evt="input" data-field="topP" type="number" min="0" max="1" step="0.05" value="${esc(f.topP)}"></label>
+      </div>
+      <label class="field"><span>自定义请求头(可选,每行一个“名称: 值”,最多 10 个;不能覆盖鉴权头)</span><textarea data-act="mcfield" data-evt="input" data-field="headersText" rows="2" placeholder="例如 X-Tenant-Id: abc123">${esc(f.headersText)}</textarea></label>
+      ${mcTestHtml()}
+      <div class="cloud-actions">
+        <button type="button" class="btn secondary" data-act="mcmodels" ${mc.busy ? 'disabled' : ''}>${icon('refresh', { size: 16 })}${mc.busy === 'models' ? '正在加载…' : '加载可用模型'}</button>
+        <button type="button" class="btn secondary" data-act="mctestform" ${mc.busy ? 'disabled' : ''}>${icon('bolt', { size: 16 })}${mc.busy === 'testform' ? '正在测试…' : '连接测试'}</button>
+        <button type="button" class="btn ghost" data-act="mccancel" ${mc.busy ? 'disabled' : ''}>取消</button>
+        <button type="submit" class="btn primary" ${mc.busy ? 'disabled' : ''}>${icon('check', { size: 16 })}${mc.busy === 'save' ? '正在保存…' : '保存配置'}</button>
+      </div>
+      <p class="small muted">提示:连接测试会用当前表单里的内容(保存前也可以测)请求接口的模型列表,验证地址、密钥和协议是否匹配,不会消耗提问次数。</p>
+      </form>
+    </section>`;
+  }
+
+  return `${head}<p class="small muted">${esc(defaults)} 配置支持 OpenAI 标准协议与 Anthropic 标准协议;密钥只保存在服务端,页面只显示尾号。</p>
+    ${ctx.mc.notice ? `<div class="notice">${esc(ctx.mc.notice)}</div>` : ''}
+    ${mc.busy === 'load' && !mc.loaded ? '<p class="muted">正在读取配置…</p>' : ''}
+  </section>
+    ${listHtml}
+    ${mc.test && !formHtml ? `<section class="panel cloud-card">${mcTestHtml()}</section>` : ''}
+    ${formHtml}`;
+}
+
+const BODIES = { overview, report, time: timeTab, voice: voiceTab, wish: wishTab, memory: memoryTab, cloud: cloudTab, model: modelTab, data: dataTab };
+
+// 读取账号下的模型配置(进入“模型配置”页时调用)
+async function mcLoad() {
+  const mc = ctx.mc;
+  if (mc.loading) return;
+  mc.loading = true;
+  mc.busy = 'load';
+  mc.error = '';
+  try {
+    const out = await listModelConfigs();
+    mc.configs = out.configs;
+    if (!out.activeId || !out.configs.some((c) => c.id === out.activeId)) mc.activeId = '';
+    else mc.activeId = out.activeId;
+    mc.loaded = true;
+    // 上次打开的编辑表单对应的配置已不存在时收起表单
+    if (mc.editingId && !mc.configs.some((c) => c.id === mc.editingId)) {
+      mc.editingId = '';
+      mc.form = null;
+    }
+  } catch (e) {
+    mc.error = cloudErrorText(e);
+  }
+  mc.busy = '';
+  mc.loading = false;
+}
 
 function render() {
   const s = ctx.save;
@@ -303,6 +532,15 @@ function render() {
           } catch (e) {
             toast(cloudErrorText(e), 'warn');
           }
+        }
+        if (next === 'model') {
+          try {
+            if (!cloudSnapshot().configLoaded) await loadCloudConfig();
+            if (cloudSnapshot().token && !cloudSnapshot().loggedIn) await refreshAccount();
+          } catch (e) {
+            toast(cloudErrorText(e), 'warn');
+          }
+          if (cloudSnapshot().loggedIn) await mcLoad();
         }
         render();
       },
@@ -592,6 +830,244 @@ function render() {
           toast(cloudErrorText(err), 'warn');
         }
         ctx.cloudBusy = false;
+        render();
+      },
+      // ---------- 自定义模型配置 ----------
+      mcfield: (el) => {
+        const mc = ctx.mc;
+        if (!mc.form) return;
+        const f = el.dataset.field;
+        if (!f) return;
+        if (el.type === 'checkbox') mc.form[f] = el.checked;
+        else if (['timeoutMs', 'retries', 'temperature', 'maxTokens', 'topP'].includes(f)) mc.form[f] = el.value === '' ? '' : Number(el.value);
+        else mc.form[f] = el.value;
+        if (f === 'protocol' || f === 'baseUrl') {
+          mc.models = null;
+          mc.modelsError = '';
+        }
+      },
+      mcnew: () => {
+        const mc = ctx.mc;
+        mc.editingId = '';
+        mc.form = mcEmptyForm();
+        mc.error = '';
+        mc.notice = '';
+        mc.test = null;
+        mc.models = null;
+        mc.modelsError = '';
+        render();
+      },
+      mcedit: (el) => {
+        const mc = ctx.mc;
+        const c = mc.configs.find((x) => x.id === el.dataset.id);
+        if (!c) return;
+        mc.editingId = c.id;
+        mc.form = mcFormFromConfig(c);
+        mc.error = '';
+        mc.notice = '';
+        mc.test = null;
+        mc.models = null;
+        mc.modelsError = '';
+        render();
+      },
+      mccancel: () => {
+        const mc = ctx.mc;
+        mc.editingId = null;
+        mc.form = null;
+        mc.error = '';
+        mc.models = null;
+        mc.modelsError = '';
+        mc.test = null;
+        render();
+      },
+      mcmodel: (el) => {
+        const mc = ctx.mc;
+        if (!mc.form || !el.value) return;
+        mc.form.model = el.value;
+        const input = document.getElementById('mcModel');
+        if (input) input.value = el.value;
+      },
+      mcmodels: async () => {
+        const mc = ctx.mc;
+        if (mc.busy) return;
+        const parsed = mcFormToConfig();
+        if (!parsed.ok) {
+          mc.modelsError = parsed.message;
+          mc.models = null;
+          return render();
+        }
+        if (!parsed.config.baseUrl) {
+          mc.modelsError = '请先填写接口地址';
+          return render();
+        }
+        if (!parsed.config.apiKey && !(mc.editingId && mc.configs.find((c) => c.id === mc.editingId && c.hasKey))) {
+          mc.modelsError = '请先填写 API 密钥(或先保存配置再加载)';
+          return render();
+        }
+        mc.busy = 'models';
+        mc.modelsError = '';
+        render();
+        try {
+          const out = await fetchModelList({ config: { ...parsed.config, id: mc.editingId || undefined } });
+          mc.models = out.models;
+          mc.notice = out.models.length ? `已加载 ${out.models.length} 个可用模型。` : '';
+          if (out.modelListed) mc.notice = `已加载 ${out.models.length} 个可用模型,当前模型标识在列表里。`;
+          else if (out.models.length && mc.form && !mc.form.model.trim()) mc.form.model = out.models[0].id;
+        } catch (e) {
+          mc.models = null;
+          mc.modelsError = cloudErrorText(e);
+        }
+        mc.busy = '';
+        render();
+      },
+      mctestform: async () => {
+        const mc = ctx.mc;
+        if (mc.busy) return;
+        const parsed = mcFormToConfig();
+        if (!parsed.ok) {
+          mc.error = parsed.message;
+          return render();
+        }
+        if (!parsed.config.baseUrl) {
+          mc.error = '请先填写接口地址';
+          return render();
+        }
+        if (!parsed.config.apiKey && !(mc.editingId && mc.configs.find((c) => c.id === mc.editingId && c.hasKey))) {
+          mc.error = '请先填写 API 密钥(或先保存配置再测试)';
+          return render();
+        }
+        mc.busy = 'testform';
+        mc.test = null;
+        render();
+        try {
+          mc.test = await testModelConnection({ config: { ...parsed.config, id: mc.editingId || undefined } });
+          mc.test.label = '连接测试';
+        } catch (e) {
+          mc.test = { ok: false, latencyMs: 0, error: { message: cloudErrorText(e) }, label: '连接测试' };
+        }
+        mc.busy = '';
+        render();
+      },
+      mcsave: async (el, e) => {
+        e.preventDefault();
+        const mc = ctx.mc;
+        if (mc.busy) return;
+        const parsed = mcFormToConfig();
+        if (!parsed.ok) {
+          mc.error = parsed.message;
+          return render();
+        }
+        const editing = !!mc.editingId;
+        mc.busy = 'save';
+        mc.error = '';
+        mc.notice = '';
+        render();
+        try {
+          const out = await saveModelConfig(editing ? mc.editingId : '', parsed.config);
+          mc.configs = out.configs;
+          mc.activeId = out.activeId || '';
+          mc.editingId = null;
+          mc.form = null;
+          mc.models = null;
+          mc.modelsError = '';
+          mc.test = null;
+          const saved = out.config;
+          mc.busy = '';
+          mc.notice = `${editing ? '配置已更新' : '配置已保存'}:${saved.name}。${out.activeId === saved.id ? '当前正在使用它。' : '需要点“设为当前”才会优先使用;未选择时继续用默认模型。'}`;
+          toast(editing ? '模型配置已更新' : '模型配置已保存', 'ok');
+          render();
+          return undefined;
+        } catch (err) {
+          mc.busy = '';
+          mc.error = cloudErrorText(err);
+          toast(mc.error, 'warn');
+          render();
+          return undefined;
+        }
+      },
+      mcselect: async (el) => {
+        const mc = ctx.mc;
+        if (mc.busy) return;
+        mc.busy = 'select';
+        mc.notice = '';
+        try {
+          const out = await selectModelConfig(el.dataset.id);
+          mc.configs = out.configs;
+          mc.activeId = out.activeId || '';
+          mc.notice = '已设为当前使用的模型配置。之后孩子向墨老师提问会优先使用它。';
+          toast('已切换到自定义模型', 'ok');
+        } catch (err) {
+          toast(cloudErrorText(err), 'warn');
+        }
+        mc.busy = '';
+        render();
+      },
+      mcunselect: async () => {
+        const mc = ctx.mc;
+        if (mc.busy) return;
+        mc.busy = 'select';
+        mc.notice = '';
+        try {
+          const out = await selectModelConfig('');
+          mc.configs = out.configs;
+          mc.activeId = '';
+          mc.notice = '已取消选择,自由提问将使用默认模型配置。';
+          toast('已恢复默认模型', 'ok');
+        } catch (err) {
+          toast(cloudErrorText(err), 'warn');
+        }
+        mc.busy = '';
+        render();
+      },
+      mctest: async (el) => {
+        const mc = ctx.mc;
+        if (mc.busy) return;
+        const c = mc.configs.find((x) => x.id === el.dataset.id);
+        if (!c) return;
+        mc.busy = `test:${c.id}`;
+        mc.test = null;
+        render();
+        try {
+          const out = await testModelConnection({ id: c.id }, { persist: true });
+          mc.test = { ...out, label: `连接测试:${c.name}` };
+          const fresh = await listModelConfigs();
+          mc.configs = fresh.configs;
+          mc.activeId = fresh.activeId || '';
+        } catch (e) {
+          mc.test = { ok: false, latencyMs: 0, error: { message: cloudErrorText(e) }, label: `连接测试:${c.name}` };
+        }
+        mc.busy = '';
+        render();
+      },
+      mcdel: async (el) => {
+        const mc = ctx.mc;
+        if (mc.busy) return;
+        const c = mc.configs.find((x) => x.id === el.dataset.id);
+        if (!c) return;
+        const ok = await confirmBox({
+          title: `删除模型配置“${c.name}”?`,
+          body: '<p>删除后这份配置里的密钥和参数都会从云端移除,无法恢复。' + (c.id === mc.activeId ? '它是当前正在使用的配置,删除后会自动恢复使用默认模型。</p>' : '</p>'),
+          ok: '删除配置',
+          cancel: '再想想',
+          danger: true,
+        });
+        if (!ok) return;
+        mc.busy = 'del';
+        mc.notice = '';
+        try {
+          const out = await deleteModelConfig(c.id);
+          mc.configs = out.configs;
+          mc.activeId = out.activeId || '';
+          if (mc.editingId === c.id) {
+            mc.editingId = null;
+            mc.form = null;
+          }
+          mc.notice = `已删除配置:${c.name}。`;
+          toast('已删除模型配置', 'ok');
+        } catch (err) {
+          toast(cloudErrorText(err), 'warn');
+        }
+        mc.busy = '';
         render();
       },
       wipe: async () => {

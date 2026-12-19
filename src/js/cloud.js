@@ -25,7 +25,7 @@ function writeStorage(key, val) {
   }
 }
 
-let config = { accounts: false, ai: false, aiDaily: 0, persistent: false, version: '' };
+let config = { accounts: false, ai: false, aiDaily: 0, modelConfigs: false, persistent: false, version: '' };
 let configLoaded = false;
 let token = readStorage(TOKEN_KEY) || '';
 let account = null;
@@ -97,12 +97,12 @@ export async function loadCloudConfig() {
   try {
     const out = await request('GET', '/api/config', undefined, { auth: false, timeout: 4000 });
     if (out && typeof out === 'object' && typeof out.accounts === 'boolean') {
-      config = { accounts: !!out.accounts, ai: !!out.ai, aiDaily: Number(out.aiDaily) || 0, persistent: !!out.persistent, version: String(out.version || '') };
+      config = { accounts: !!out.accounts, ai: !!out.ai, aiDaily: Number(out.aiDaily) || 0, modelConfigs: !!out.modelConfigs, persistent: !!out.persistent, version: String(out.version || '') };
     } else {
-      config = { accounts: false, ai: false, aiDaily: 0, persistent: false, version: '' };
+      config = { accounts: false, ai: false, aiDaily: 0, modelConfigs: false, persistent: false, version: '' };
     }
   } catch (_) {
-    config = { accounts: false, ai: false, aiDaily: 0, persistent: false, version: '' };
+    config = { accounts: false, ai: false, aiDaily: 0, modelConfigs: false, persistent: false, version: '' };
   }
   configLoaded = true;
   if (token) refreshAccount().catch(() => {});
@@ -121,6 +121,11 @@ export function isLoggedIn() {
   return !!token && !!account;
 }
 
+// 自由提问是否可用:服务端有默认模型配置,或当前账号选中了自定义模型配置
+export function aiAvailable() {
+  return !!(config.ai || (account && account.activeModel));
+}
+
 export function cloudSnapshot() {
   return {
     config: { ...config },
@@ -136,6 +141,7 @@ function setAccount(data) {
   const a = data && data.account ? data.account : data;
   if (!a || !a.username) return null;
   account = { ...a, rev: Number(a.rev) || 0 };
+  account.activeModel = a.activeModel && a.activeModel.id ? { id: a.activeModel.id } : null;
   meta = { ...meta, username: a.username, rev: account.rev, remoteUpdatedAt: Number(a.saveUpdatedAt) || 0 };
   saveMeta();
   return account;
@@ -212,6 +218,61 @@ export async function pushSave(save, { baseRev, force = false } = {}) {
 // 墨老师自由提问。返回 {answer, left} 或 {blocked, reason, flag, answer}
 export async function askTutor({ question, grade, subject, nickname }) {
   return request('POST', '/api/tutor/ask', { question, grade, subject, nickname });
+}
+
+// ---------- 自定义模型配置(仅家长账号可用,返回结构已脱敏,不含明文密钥) ----------
+async function syncActiveModel(activeId) {
+  if (!account) return;
+  if (activeId) account.activeModel = { id: activeId };
+  else account.activeModel = null;
+}
+
+// 列出全部已保存配置;返回 {configs, activeId}
+export async function listModelConfigs() {
+  const data = await request('GET', '/api/model-configs');
+  return { configs: Array.isArray(data.configs) ? data.configs : [], activeId: data.activeId || '' };
+}
+
+// 新建或保存编辑。editingId 为空表示新建;编辑时 apiKey 可留空沿用已保存的密钥
+export async function saveModelConfig(editingId, config) {
+  const payload = {
+    name: config.name,
+    protocol: config.protocol,
+    model: config.model,
+    baseUrl: config.baseUrl,
+    apiKey: config.apiKey || '',
+    connection: { timeoutMs: config.timeoutMs, retries: config.retries, headers: config.headers || {} },
+    params: { temperature: config.temperature, maxTokens: config.maxTokens, topP: config.topP },
+  };
+  let data;
+  if (editingId) data = await request('PUT', '/api/model-configs', { id: editingId, ...payload });
+  else data = await request('POST', '/api/model-configs', payload);
+  return { config: data.config, configs: Array.isArray(data.configs) ? data.configs : [], activeId: data.activeId || '' };
+}
+
+export async function deleteModelConfig(id) {
+  const data = await request('POST', '/api/model-configs/delete', { id });
+  return { configs: Array.isArray(data.configs) ? data.configs : [], activeId: data.activeId || '' };
+}
+
+// 选择要使用的配置;id 为空表示取消选择、恢复默认模型
+export async function selectModelConfig(id) {
+  const data = await request('POST', '/api/model-configs/select', { id: id || '' });
+  await syncActiveModel(data.activeId || '');
+  return { configs: Array.isArray(data.configs) ? data.configs : [], activeId: data.activeId || '' };
+}
+
+// 加载当前密钥权限内可用的模型列表。传已保存的 {id} 或未保存的 {config}
+export async function fetchModelList(target) {
+  const body = target && target.id ? { id: target.id } : { config: target && target.config };
+  const data = await request('POST', '/api/model-configs/models', body, { timeout: 65000 });
+  return { models: Array.isArray(data.models) ? data.models : [], modelListed: !!data.modelListed };
+}
+
+// 连接测试。失败时也会返回统一结构 {ok:false, latencyMs, error:{code,message}}
+export async function testModelConnection(target, { persist = false } = {}) {
+  const body = target && target.id ? { id: target.id, persist: !!persist } : { config: target && target.config, persist: false };
+  return request('POST', '/api/model-configs/test', body, { timeout: 65000 });
 }
 
 export function cloudErrorText(e) {

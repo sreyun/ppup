@@ -13,6 +13,8 @@ export const ctx = {
   cloudMode: 'login',
   cloudBusy: false,
   cloudNotice: '',
+  // 自定义模型配置面板状态(仅家长端内存数据,密钥不上屏,只显示脱敏尾号)
+  mc: { loaded: false, configs: [], activeId: '', editingId: '', busy: '', notice: '', error: '', test: null, models: null, modelsFor: '', form: null },
   session: { start: Date.now(), lastTick: Date.now(), activeMs: 0, sinceBreak: 0, timeUp: false, closed: false, greeted: false },
 };
 

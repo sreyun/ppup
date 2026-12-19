@@ -660,6 +660,21 @@ body.band-low .opt { font-size: 22px; min-height: 66px; }
 .seg-btn { border: 0; background: transparent; min-height: 34px; padding: 4px 16px; border-radius: 8px; font-weight: 600; color: var(--ink-2); font-size: 13px; }
 .seg-btn.on { background: #fff; color: var(--primary); box-shadow: var(--sh-1); }
 
+/* ---------- 自定义模型配置 ---------- */
+.mcfg { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); margin: 10px 0; background: #fff; }
+.mcfg.on { border-color: #b9e6cf; background: #f6fdf9; }
+.mcfg-main { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 5px; }
+.mcfg-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mcfg-title b { font-size: 15px; }
+.mcfg-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--ink-2); }
+.mcfg .row-btns { flex-wrap: wrap; align-items: center; }
+.mcfg-test { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: var(--r-sm); margin: 8px 0; font-size: 14px; border: 1px solid transparent; }
+.mcfg-test.ok { background: var(--ok-2); border-color: #a9e2c3; color: #1f7a52; }
+.mcfg-test.fail { background: #fff1f2; border-color: #f3c6d3; color: #a61b3a; }
+.mcfg-test b { font-size: 14px; }
+.mcfg-test span { color: inherit; opacity: 0.92; }
+.cloud-card textarea { width: 100%; min-height: 58px; resize: vertical; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); }
+
 .tutor-page { max-width: 820px; }
 .tutor-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--line); background: linear-gradient(135deg, #eef1ff, #fffaf0); }
 .tutor-head .face-lg { width: 64px; }

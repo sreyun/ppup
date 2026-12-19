@@ -111,7 +111,7 @@ function render(first = false) {
   const p = E.regionProgress(s, region);
   const due = E.dueWrongs(s, t, true).length;
   const cs = cloudSnapshot();
-  const canAsk = !!(cs.config.ai && cs.loggedIn && s.settings.aiTutor);
+  const canAsk = !!((cs.config.ai || (cs.account && cs.account.activeModel)) && cs.loggedIn && s.settings.aiTutor);
   mount(
     `${appBar('hub')}
     <main class="page hub">

@@ -60,7 +60,8 @@ npm start              # 默认 http://127.0.0.1:8080
 
 - **家长端**(独立密码哈希保存):概览与 7 天时长图、学习报告(各知识点掌握度)、时长/可用时段/护眼提醒、心愿单、功能开关(朗读、音效、语音对话、自由提问、演示模式)、声音选择与试听、小星记忆与对话记录、需要关注、年级学期切换、数据清除。
 - **账号与云端同步**:家长注册/登录(scrypt 哈希、HMAC 令牌、限流)、修改密码(旧令牌立即失效)、上传/下载存档(版本冲突检测,覆盖前必须确认)、删除云端账号。未启动服务端时自动退回单机模式。
-- **墨老师自由提问**:由云端大模型回答(支持 Gemini Interactions 与 OpenAI 兼容接口,未配置时关闭),输入端与输出端都有儿童安全过滤;求助/不安内容写入家长端“需要关注”;每日额度、家长开关、登录三重门槛;回答会明确“先给思路,不直接给答案”。
+- **墨老师自由提问**:由云端大模型回答(支持 Gemini Interactions、OpenAI 兼容接口与 Anthropic 标准协议,未配置时关闭),输入端与输出端都有儿童安全过滤;求助/不安内容写入家长端“需要关注”;每日额度、家长开关、登录三重门槛;回答会明确“先给思路,不直接给答案”。
+- **自定义模型配置**(家长端“模型配置”页,需登录家长账号):最多保存 10 份配置,字段包含显示名称、标准协议(OpenAI / Anthropic)、模型标识、接口地址、API 密钥、连接参数(超时、重试、自定义请求头)与默认参数(温度、最大输出、topP)。支持根据当前密钥权限自动加载可用模型列表、连接测试(含保存前测试)与按错误原因分类的中文反馈(鉴权失败、地址错误、超时、限流、响应异常等)。调用时优先使用选中的自定义配置;未选择、配置异常或不可用时自动回退到默认配置,原有行为不变。密钥只存服务端,页面只显示尾号。
 - **语音**:浏览器 TTS 分角色选音色、分句停顿、算式口语化;语音作答与和小星语音闲聊;语音闲聊有敏感信息过滤与求助提示。
 
 ## 目录
@@ -81,9 +82,9 @@ src/js/content/            10 册课程:g1 g1b g2 g2b g3 g3b g4 g4b g5 g5b
 src/js/screens/            onboarding hub battle result wrongbook shop chat tutor closing parent
 src/js/art.js              人物/英雄/怪物/场景/题目配图 SVG
 src/js/sfx.js              Web Audio 合成音效
-src/js/cloud.js            账号、同步、自由提问客户端
+src/js/cloud.js            账号、同步、自由提问、自定义模型配置客户端
 src/js/companion.js voice.js voicematch.js ui.js state.js ctx.js util.js icons.js
-server/                    账号/存档/自由提问/静态托管(Node 自带模块)
+server/                    账号/存档/自由提问/自定义模型配置/静态托管(Node 自带模块)
 tests/                     combat / engine / content / server / voice-companion 单元测试
 tests/e2e/smoke.mjs        Playwright 浏览器走查(桌面 + 手机,真实通关)
 scripts/                   check-syntax.mjs content-audit.mjs perf-probe.mjs stage-sim.mjs e2e.sh
@@ -94,9 +95,10 @@ Dockerfile deploy/nginx.conf .wpecs/pipeline.yaml   现有静态部署与流水�
 ## 服务端(可选)
 
 ```bash
-npm start                                  # 单机+账号/同步(自由提问关闭)
+npm start                                  # 单机+账号/同步(自由提问关闭,家长可在“模型配置”里自建)
 AI_PROVIDER=mock npm start                 # 本地联调:自由提问返回固定测试回答
 AI_PROVIDER=openai AI_BASE_URL=https://... AI_API_KEY=... AI_MODEL=... npm start
+AI_PROVIDER=anthropic AI_BASE_URL=https://api.anthropic.com/v1 AI_API_KEY=... AI_MODEL=... npm start
 # 详细环境变量、接口与安全说明见 docs/服务端.md
 ```
 

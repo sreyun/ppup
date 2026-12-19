@@ -10,6 +10,24 @@ import { gzipSync } from 'node:zlib';
 import { createStore } from './store.mjs';
 import { hashPassword, verifyPassword, normalizeUsername, passwordProblem, loadSecret, signToken, verifyToken, createLimiter } from './auth.mjs';
 import { aiConfig, screenQuestion, askTutor } from './tutor.mjs';
+import {
+  MAX_CONFIGS,
+  NAME_MAX,
+  TIMEOUT_MIN,
+  TIMEOUT_MAX,
+  RETRIES_MAX,
+  TEMP_MAX,
+  MAX_TOKENS_MIN,
+  MAX_TOKENS_MAX,
+  PROTOCOLS,
+  ModelError,
+  normalizeConfigInput,
+  publicConfig,
+  runtimeConfig,
+  activeCustomConfig,
+  listModels,
+  testConnection,
+} from './modelconfig.mjs';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -111,14 +129,66 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
   }
 
   const issue = (fam) => signToken(secret, { fid: fam.id, pv: fam.pv || 0 }, now());
-  const accountView = (fam) => ({ username: fam.username, createdAt: fam.createdAt, rev: fam.rev, saveUpdatedAt: fam.saveUpdatedAt, hasSave: !!fam.save });
+  const accountView = (fam) => {
+    const cm = activeCustomConfig(fam);
+    return {
+      username: fam.username,
+      createdAt: fam.createdAt,
+      rev: fam.rev,
+      saveUpdatedAt: fam.saveUpdatedAt,
+      hasSave: !!fam.save,
+      // 当前选中的自定义模型配置(只回编号,不泄露任何字段);未选择或不可用时为 null
+      activeModel: cm.ok ? { id: cm.id } : null,
+    };
+  };
+
+  // ---------- 自定义模型配置辅助 ----------
+  const MODEL_LIMITS = {
+    maxConfigs: MAX_CONFIGS,
+    nameMax: NAME_MAX,
+    timeoutMin: TIMEOUT_MIN,
+    timeoutMax: TIMEOUT_MAX,
+    retriesMax: RETRIES_MAX,
+    tempMax: TEMP_MAX,
+    maxTokensMin: MAX_TOKENS_MIN,
+    maxTokensMax: MAX_TOKENS_MAX,
+    protocols: PROTOCOLS,
+  };
+  const modelView = (fam) => ({
+    configs: (Array.isArray(fam.modelConfigs) ? fam.modelConfigs : []).filter(Boolean).map(publicConfig),
+    activeId: fam.activeModelConfigId || '',
+  });
+  const modelUpstream = (e) => {
+    if (e instanceof ModelError) return new HttpError(e.code === 'timeout' ? 504 : 502, e.code, e.message);
+    return e;
+  };
+  // 加载模型列表 / 连接测试时,既支持已保存的配置(id),也支持表单里还没保存的配置(config)
+  function runtimeFromBody(b, fam) {
+    const list = Array.isArray(fam.modelConfigs) ? fam.modelConfigs : [];
+    if (b.config && typeof b.config === 'object' && !Array.isArray(b.config)) {
+      const src = b.config;
+      const existing = src.id ? list.find((c) => c && c.id === src.id) || null : null;
+      const res = normalizeConfigInput(src, { existing, existingList: [] });
+      if (!res.ok) throw new HttpError(400, res.error.code, res.error.message);
+      const rt = runtimeConfig(res.config);
+      if (!rt.ok) throw new HttpError(400, rt.error.code, rt.error.message);
+      return rt.cfg;
+    }
+    const id = b.id || fam.activeModelConfigId;
+    if (!id) throw new HttpError(404, 'config_not_found', '还没有选择自定义模型配置');
+    const found = list.find((c) => c && c.id === id);
+    if (!found) throw new HttpError(404, 'config_not_found', '找不到这份模型配置,可能已经被删除');
+    const rt = runtimeConfig(found);
+    if (!rt.ok) throw new HttpError(400, rt.error.code, rt.error.message);
+    return rt.cfg;
+  }
 
   function validSave(s) {
     return s && typeof s === 'object' && !Array.isArray(s) && typeof s.version === 'number' && s.profile && typeof s.profile === 'object';
   }
 
   const routes = {
-    'GET /api/config': async () => ({ accounts: true, ai: !!ai, aiDaily: ai ? aiDaily : 0, persistent, version }),
+    'GET /api/config': async () => ({ accounts: true, ai: !!ai, aiDaily: ai ? aiDaily : 0, modelConfigs: true, persistent, version }),
 
     'POST /api/account/register': async (req) => {
       if (!limits.register.take(clientIp(req), now())) throw new HttpError(429, 'rate_limited', '注册太频繁了,请稍后再试');
@@ -189,7 +259,6 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     },
 
     'POST /api/tutor/ask': async (req) => {
-      if (!ai) throw new HttpError(503, 'ai_disabled', '墨老师的自由提问还没有开通');
       const fam = await auth(req);
       if (!limits.tutor.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '问得太快啦,先想一想再问吧');
       const b = await readBody(req);
@@ -197,18 +266,158 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       if (settings.aiTutor !== true) throw new HttpError(403, 'ai_off', '家长还没有打开自由提问');
       const screened = screenQuestion(b.question);
       if (!screened.ok) return { blocked: true, reason: screened.reason, flag: screened.flag || null, answer: screened.reply };
+      // 优先使用当前选中的自定义配置;未选择、配置异常或调用失败时回退到默认配置
+      const custom = activeCustomConfig(fam);
+      if (!ai && !custom.ok) throw new HttpError(503, 'ai_disabled', '墨老师的自由提问还没有开通');
       const today = dayKey(now());
       const used = fam.aiUsage && fam.aiUsage.day === today ? fam.aiUsage.count : 0;
       if (used >= aiDaily) throw new HttpError(429, 'ai_quota', `今天已经问了 ${aiDaily} 个问题啦,明天再来问吧`);
       await store.updateFamily(fam.id, (cur) => ({ ...cur, aiUsage: { day: today, count: used + 1 } }));
-      let answer;
-      try {
-        answer = await askTutor(ai, { question: screened.question, grade: Number(b.grade) || 0, subject: b.subject, nickname: String(b.nickname || '').slice(0, 12) }, fetchImpl);
-      } catch (e) {
-        console.error('tutor error:', e.message);
-        throw new HttpError(502, 'ai_failed', '墨老师暂时没想好,过一会儿再问吧');
+      const payload = { question: screened.question, grade: Number(b.grade) || 0, subject: b.subject, nickname: String(b.nickname || '').slice(0, 12) };
+      let answer = null;
+      let usedProvider = '';
+      if (custom.ok) {
+        try {
+          answer = await askTutor(custom.cfg, payload, fetchImpl);
+          usedProvider = 'custom';
+        } catch (e) {
+          console.error('custom tutor error:', e.message);
+          if (!ai) throw new HttpError(502, 'ai_failed', '墨老师暂时没想好,过一会儿再问吧');
+        }
       }
-      return { answer, left: Math.max(0, aiDaily - used - 1) };
+      if (answer === null) {
+        if (!ai) throw new HttpError(502, 'ai_failed', '墨老师暂时没想好,过一会儿再问吧');
+        try {
+          answer = await askTutor(ai, payload, fetchImpl);
+          usedProvider = ai.provider;
+        } catch (e) {
+          console.error('tutor error:', e.message);
+          throw new HttpError(502, 'ai_failed', '墨老师暂时没想好,过一会儿再问吧');
+        }
+      }
+      return { answer, left: Math.max(0, aiDaily - used - 1), provider: usedProvider };
+    },
+
+    // 列出当前账号的自定义模型配置(密钥已脱敏)
+    'GET /api/model-configs': async (req) => {
+      const fam = await auth(req);
+      return modelView(fam);
+    },
+
+    // 新建配置
+    'POST /api/model-configs': async (req) => {
+      const fam = await auth(req);
+      if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '操作太频繁了,请稍后再试');
+      const b = await readBody(req);
+      const list = Array.isArray(fam.modelConfigs) ? fam.modelConfigs.filter(Boolean) : [];
+      if (list.length >= MAX_CONFIGS) throw new HttpError(400, 'too_many_configs', `最多保存 ${MAX_CONFIGS} 份模型配置,请先删除不用的`);
+      const res = normalizeConfigInput(b, { existing: null, existingList: list });
+      if (!res.ok) throw new HttpError(400, res.error.code, res.error.message);
+      const next = await store.updateFamily(fam.id, (cur) => {
+        const curList = Array.isArray(cur.modelConfigs) ? cur.modelConfigs.filter(Boolean) : [];
+        return { ...cur, modelConfigs: [...curList, res.config] };
+      });
+      return { config: publicConfig(res.config), ...modelView(next) };
+    },
+
+    // 编辑保存(密钥留空则沿用已保存的密钥)
+    'PUT /api/model-configs': async (req) => {
+      const fam = await auth(req);
+      if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '操作太频繁了,请稍后再试');
+      const b = await readBody(req);
+      const id = String(b.id || '');
+      const list = Array.isArray(fam.modelConfigs) ? fam.modelConfigs.filter(Boolean) : [];
+      const existing = list.find((c) => c && c.id === id);
+      if (!existing) throw new HttpError(404, 'config_not_found', '找不到这份模型配置,可能已经被删除');
+      const res = normalizeConfigInput(b, { existing, existingList: list });
+      if (!res.ok) throw new HttpError(400, res.error.code, res.error.message);
+      const next = await store.updateFamily(fam.id, (cur) => {
+        const curList = Array.isArray(cur.modelConfigs) ? cur.modelConfigs.filter(Boolean) : [];
+        if (!curList.some((c) => c && c.id === id)) return null;
+        return { ...cur, modelConfigs: curList.map((c) => (c && c.id === id ? res.config : c)) };
+      });
+      return { config: publicConfig(res.config), ...modelView(next) };
+    },
+
+    // 删除配置;删的是当前选中项时清空选择,回到默认配置行为
+    'POST /api/model-configs/delete': async (req) => {
+      const fam = await auth(req);
+      if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '操作太频繁了,请稍后再试');
+      const b = await readBody(req);
+      const id = String(b.id || '');
+      const list = Array.isArray(fam.modelConfigs) ? fam.modelConfigs.filter(Boolean) : [];
+      if (!list.some((c) => c && c.id === id)) throw new HttpError(404, 'config_not_found', '找不到这份模型配置,可能已经被删除');
+      const next = await store.updateFamily(fam.id, (cur) => {
+        const curList = Array.isArray(cur.modelConfigs) ? cur.modelConfigs.filter(Boolean) : [];
+        return {
+          ...cur,
+          modelConfigs: curList.filter((c) => c && c.id !== id),
+          activeModelConfigId: cur.activeModelConfigId === id ? '' : cur.activeModelConfigId || '',
+        };
+      });
+      return modelView(next);
+    },
+
+    // 选择/取消选择一个配置作为当前使用的模型
+    'POST /api/model-configs/select': async (req) => {
+      const fam = await auth(req);
+      if (!limits.write.take(fam.id, now())) throw new HttpError(429, 'rate_limited', '操作太频繁了,请稍后再试');
+      const b = await readBody(req);
+      const id = String(b.id || '');
+      if (id) {
+        const list = Array.isArray(fam.modelConfigs) ? fam.modelConfigs.filter(Boolean) : [];
+        if (!list.some((c) => c && c.id === id)) throw new HttpError(404, 'config_not_found', '找不到这份模型配置,可能已经被删除');
+      }
+      const next = await store.updateFamily(fam.id, (cur) => {
+        const curList = Array.isArray(cur.modelConfigs) ? cur.modelConfigs.filter(Boolean) : [];
+        if (id && !curList.some((c) => c && c.id === id)) return null;
+        return { ...cur, activeModelConfigId: id };
+      });
+      return modelView(next);
+    },
+
+    // 加载当前权限内可用的模型列表
+    'POST /api/model-configs/models': async (req) => {
+      const fam = await auth(req);
+      const b = await readBody(req);
+      const rt = runtimeFromBody(b, fam);
+      try {
+        const models = await listModels(rt, fetchImpl);
+        return { models, modelListed: models.some((m) => m.id === rt.model) };
+      } catch (e) {
+        throw modelUpstream(e);
+      }
+    },
+
+    // 连接测试:返回延迟、模型列表和可读的失败原因;通过时记住测试结果
+    'POST /api/model-configs/test': async (req) => {
+      const fam = await auth(req);
+      const b = await readBody(req);
+      const rt = runtimeFromBody(b, fam);
+      const out = await testConnection(rt, fetchImpl);
+      if (b.persist) {
+        const origId = b.id || (b.config && b.config.id) || '';
+        if (origId) {
+          await store.updateFamily(fam.id, (cur) => {
+            const list = Array.isArray(cur.modelConfigs) ? cur.modelConfigs.filter(Boolean) : [];
+            if (!list.some((c) => c && c.id === origId)) return null;
+            return {
+              ...cur,
+              modelConfigs: list.map((c) =>
+                c && c.id === origId
+                  ? {
+                      ...c,
+                      lastTest: out.ok
+                        ? { ok: true, at: now(), latencyMs: out.latencyMs, modelListed: !!out.modelListed }
+                        : { ok: false, at: now(), code: out.error.code, message: out.error.message },
+                    }
+                  : c,
+              ),
+            };
+          });
+        }
+      }
+      return out;
     },
   };
 

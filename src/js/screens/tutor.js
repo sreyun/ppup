@@ -13,7 +13,7 @@ let state = { messages: [], left: null, busy: false, note: '' };
 
 function authProblem(cs, s) {
   if (!cs.configLoaded) return { kind: 'loading', text: '正在检查云端服务…' };
-  if (!cs.config.ai) return { kind: 'off', text: '云端暂时没有开通“墨老师自由提问”。' };
+  if (!cs.config.ai && !(cs.account && cs.account.activeModel)) return { kind: 'off', text: '云端暂时没有开通“墨老师自由提问”。' };
   if (!cs.token) return { kind: 'login', text: '自由提问需要先由家长登录账号。' };
   if (!cs.account) return { kind: 'loading', text: '正在恢复家长登录…' };
   if (!s.settings.aiTutor) return { kind: 'switch', text: '家长还没有打开“墨老师自由提问”开关。' };
