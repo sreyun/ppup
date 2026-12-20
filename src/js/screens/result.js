@@ -5,7 +5,27 @@ import { icon } from '../icons.js';
 import { portrait, sceneBackdrop } from '../art.js';
 import { say } from '../companion.js';
 import { reviewOutcomeLabel } from '../combat.js';
+import { courseOf } from '../content/index.js';
 import * as E from '../engine.js';
+
+function findNextStage(save, b) {
+  if (!b || b.review || !b.region || !b.stage) return null;
+  const regions = courseOf(save).REGIONS || [];
+  const rIdx = regions.findIndex((r) => r.id === b.region.id);
+  if (rIdx >= 0) {
+    const reg = regions[rIdx];
+    const sIdx = reg.stages.findIndex((st) => st.id === b.stage.id);
+    if (sIdx >= 0 && sIdx + 1 < reg.stages.length) {
+      return { region: reg, stage: reg.stages[sIdx + 1], crossRegion: false };
+    }
+  }
+  for (let off = 1; off <= regions.length; off++) {
+    const reg = regions[(Math.max(0, rIdx) + off) % regions.length];
+    const open = reg.stages.find((st) => !(save.stages[st.id] && save.stages[st.id].stars > 0));
+    if (open) return { region: reg, stage: open, crossRegion: true };
+  }
+  return null;
+}
 
 function outcomeCopy(res, b) {
   if (res.retreated) return { title: '已撤回营地', sub: b.review ? '这次回访先到这里,回访进度和时间都没有改变。' : '已经得到的经验和金币都保留,这一关要重新挑战。', kind: 'retreat', icon: 'flag' };
@@ -83,6 +103,7 @@ function render(res, b) {
     ? `<div class="confetti-layer" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<i class="confetti-dot c${i % 4}" style="left:${6 + i * 6.8}%;animation-delay:${(i % 5) * 0.14}s"></i>`).join('')}</div>`
     : '';
   const heroBadge = `<div class="result-hero-art">${portrait(s.profile.classId, copy.kind === 'win' ? 'proud' : 'encourage', { skinColor: skinColor(), gender: E.heroGender(s) })}</div>`;
+  const nextInfo = res.cleared && !b.review && !ctx.session.timeUp && !res.timedOut ? findNextStage(s, b) : null;
   mount(
     `<div class="stage-fullscreen sub-stage">
       ${sceneBackdrop(b.region ? b.region.id : 'ext')}
@@ -101,11 +122,12 @@ function render(res, b) {
           ${goals}
         </section>
         <section class="panel"><div class="speaker-row"><div class="face-lg" data-face="star">${portrait('star', copy.kind === 'win' ? 'proud' : copy.kind === 'lose' ? 'encourage' : 'happy')}</div><div id="talk" class="talk" aria-live="polite"></div></div></section>
-        <section class="panel"><div class="panel-head"><h3>掌握度变化</h3><span class="muted small">80 分以上为“已掌握”</span></div><ul class="mastery-list">${mastery}</ul></section>
+        ${mastery ? `<section class="panel"><div class="panel-head"><h3>掌握度变化</h3><span class="muted small">80 分以上为“已掌握”</span></div><ul class="mastery-list">${mastery}</ul></section>` : ''}
         ${fled}
         <div class="btns end">
           ${b.review ? '<button class="btn glass" data-act="wb">回到名册</button>' : !ctx.session.timeUp && !res.timedOut ? '<button class="btn glass" data-act="again">再来一次</button>' : ''}
-          <button class="btn primary lg" data-act="home">${ctx.session.timeUp || res.timedOut ? '今天到这里' : '回到地图'}</button>
+          <button class="btn ${nextInfo ? 'glass' : 'primary lg'}" data-act="home">${ctx.session.timeUp || res.timedOut ? '今天到这里' : '回到地图'}</button>
+          ${nextInfo ? `<button class="btn primary lg" data-act="nextstage">${icon('bolt', { size: 18 })}下一关：${esc(nextInfo.stage.name)}${nextInfo.crossRegion ? ` · ${esc(nextInfo.region.name)}` : ''}</button>` : ''}
         </div>
       </main>
     </div>`,
@@ -113,6 +135,11 @@ function render(res, b) {
       ...appBarHandlers,
       home: () => (ctx.session.timeUp || res.timedOut ? go('closing', 'time') : go('hub')),
       again: () => go('battle', b.stage.id),
+      nextstage: () => {
+        if (!nextInfo) return go('hub');
+        ctx.hubRegion = nextInfo.region.id;
+        return go('battle', nextInfo.stage.id);
+      },
       wb: () => go('wrongbook'),
     },
   );

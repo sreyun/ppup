@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { COURSES, COURSE_KEYS, courseOf } from '../content/index.js';
 import * as E from '../engine.js';
 import { CHARACTERS } from '../companion.js';
-import { hashPin, wipeSave, validateCloudSave, persist, flushSave, listChildren, getActiveChildId, setActiveChild } from '../state.js';
+import { hashPin, wipeSave, validateCloudSave, persist, flushSave, listChildren, getActiveChildId, setActiveChild, upsertChild } from '../state.js';
 import { listVoices, speak, stopSpeaking, setVoiceEnabled, voiceFor } from '../voice.js';
 import { setSfxEnabled } from '../sfx.js';
 import {
@@ -17,6 +17,8 @@ import {
   logout as cloudLogout,
   pullSave,
   pushSave,
+  pullChildSave,
+  pushChildSave,
   changePassword,
   deleteAccount,
   cloudErrorText,
@@ -652,7 +654,9 @@ function render() {
         const cs = cloudSnapshot();
         if (cs.loggedIn) {
           try {
-            await pushSave(s, { baseRev: cs.account.rev });
+            const cid = getActiveChildId();
+            if (cid && cid !== 'primary') await pushChildSave(cid, s);
+            else await pushSave(s, { baseRev: cs.account.rev });
             toast('已保存并同步到云端', 'ok');
           } catch (e) {
             if (e.code === 'conflict') toast('已保存到本机;云端有更新,请到“账号与同步”处理', 'warn');
@@ -827,11 +831,17 @@ function render() {
         if (ctx.cloudBusy) return;
         const acc = cloudSnapshot().account;
         if (!acc) return;
+        const cid = getActiveChildId() || 'primary';
         ctx.cloudBusy = true;
         ctx.cloudNotice = '';
         try {
-          await pushSave(ctx.save, { baseRev: acc.rev });
-          ctx.cloudNotice = `本机存档已上传到云端(第 ${cloudSnapshot().account.rev} 版)。`;
+          if (cid !== 'primary') {
+            const out = await pushChildSave(cid, ctx.save, { force: false });
+            ctx.cloudNotice = `已上传「${ctx.save.profile.nickname}」档案到云端(第 ${out.rev || 1} 版)。`;
+          } else {
+            await pushSave(ctx.save, { baseRev: acc.rev });
+            ctx.cloudNotice = `本机存档已上传到云端(第 ${cloudSnapshot().account.rev} 版)。`;
+          }
           toast('已上传到云端', 'ok');
         } catch (err) {
           if (err.code === 'conflict') {
@@ -845,7 +855,8 @@ function render() {
             });
             if (ok) {
               try {
-                await pushSave(ctx.save, { baseRev: remoteRev, force: true });
+                if (cid !== 'primary') await pushChildSave(cid, ctx.save, { baseRev: remoteRev, force: true });
+                else await pushSave(ctx.save, { baseRev: remoteRev, force: true });
                 ctx.cloudNotice = '已用本机存档覆盖云端。';
                 toast('已覆盖云端存档', 'ok');
               } catch (err2) {
@@ -863,10 +874,11 @@ function render() {
       },
       cpull: async () => {
         if (ctx.cloudBusy) return;
+        const cid = getActiveChildId() || 'primary';
         ctx.cloudBusy = true;
         ctx.cloudNotice = '';
         try {
-          const remote = await pullSave();
+          const remote = cid !== 'primary' ? await pullChildSave(cid) : await pullSave();
           if (!remote.save) {
             ctx.cloudNotice = '云端还没有存档,可以先点“上传本机存档”。';
             toast('云端还没有存档', 'warn');
@@ -883,9 +895,11 @@ function render() {
                 danger: true,
               });
               if (ok) {
+                incoming.childId = cid;
                 incoming.updatedAt = remote.updatedAt || incoming.updatedAt;
                 ctx.save = incoming;
                 E.ensureDaily(incoming, now());
+                upsertChild(incoming, cid);
                 persist(incoming);
                 flushSave(); // 整份替换,立刻落盘,不等防抖
                 setVoiceEnabled(incoming.settings.voice);

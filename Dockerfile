@@ -8,7 +8,7 @@ LABEL org.opencontainers.image.title="ppup" \
       org.opencontainers.image.version="${VERSION}"
 
 WORKDIR /app
-COPY package.json index.html ./
+COPY package.json index.html manifest.webmanifest sw.js ./
 COPY src ./src
 COPY server ./server
 

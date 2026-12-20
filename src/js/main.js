@@ -88,4 +88,9 @@ document.addEventListener('visibilitychange', () => {
   ctx.session.lastTick = now();
 });
 loadCloudConfig();
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && !navigator.webdriver) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
 boot();

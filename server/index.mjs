@@ -22,6 +22,7 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -1064,9 +1065,9 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
     if (p === '/' || p === '') p = '/index.html';
     let file;
     let isAsset = false;
-    if (p === '/index.html' || p === '/version.txt' || p === '/favicon.ico') {
+    if (p === '/index.html' || p === '/version.txt' || p === '/favicon.ico' || p === '/manifest.webmanifest' || p === '/sw.js') {
       file = join(root, p.slice(1));
-      isAsset = p === '/favicon.ico';
+      isAsset = p !== '/index.html' && p !== '/version.txt';
     } else if (p.startsWith('/src/')) {
       const candidate = resolve(root, `.${p}`);
       if (!candidate.startsWith(srcRoot)) {

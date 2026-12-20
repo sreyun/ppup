@@ -1,0 +1,19 @@
+{
+  "name": "星光秘境 · 小学闯关学习",
+  "short_name": "星光秘境",
+  "description": "面向小学 1–5 年级的 3D 沉浸式闯关学习冒险，覆盖数学、语文、英语、古诗词与综合拓展。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1228",
+  "theme_color": "#3b5bdb",
+  "icons": [
+    {
+      "src": "/src/assets/char-star.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}

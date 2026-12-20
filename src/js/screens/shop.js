@@ -1,7 +1,7 @@
 // 星光商城:3D 仿真试穿展台(武器上手实时光效 + 皮肤全套换装 + 3D 实景星光小屋摆放预览)
 // 32 件收藏(10 武器 · 10 皮肤 · 12 家园装饰) + 家长心愿单,全部靠学习赚取金币,无内购。
 import { ctx, register, onNavigate, now, store } from '../ctx.js';
-import { mount, esc, toast, confirmBox, appBar, appBarHandlers, bar, skinColor } from '../ui.js';
+import { mount, bind, esc, toast, confirmBox, appBar, appBarHandlers, bar, skinColor } from '../ui.js';
 import { icon } from '../icons.js';
 import { portrait, hero3D, weaponSvg, homePropSvg, sceneBackdrop } from '../art.js';
 import { createVfxStage } from '../vfx.js';
@@ -175,22 +175,22 @@ function hero3DStage(s, owned) {
       <div class="stage-3d-controls">
         <button class="btn glass sm" data-act="rot3d">${icon('refresh', { size: 14 })}旋转 90°</button>
         <button class="btn glass sm" data-act="demoSlash">${icon('bolt', { size: 14 })}演武挥击</button>
-        ${previewSkinItem || previewWpItem ? '<button class="btn glass sm" data-act="clearpreview">恢复当前装备</button>' : ''}
+        <button class="btn glass sm" id="shopClearBtn" data-act="clearpreview" ${previewSkinItem || previewWpItem ? '' : 'hidden'}>恢复当前装备</button>
       </div>
-      <div class="stage-3d-portrait-badge">
+      <div class="stage-3d-portrait-badge" id="shopPortraitBadge">
         ${portrait(s.profile.classId, 'proud', { skinColor: activeSkin ? activeSkin.color : undefined, gender })}
       </div>
     </div>
 
-    <div class="stage-3d-info">
+    <div class="stage-3d-info" id="shopHeroInfo">
       <div class="shop-hero-top">
-        <b>${esc(E.heroNameOf(s))} · ${esc(cls.name)}</b>
+        <b id="shopHeroTitle">${esc(E.heroNameOf(s))} · ${esc(cls.name)}</b>
         <div class="seg gender-seg sm">
           <button type="button" class="seg-btn ${gender === 'girl' ? 'on' : ''}" data-act="setGender" data-g="girl">元气女生</button>
           <button type="button" class="seg-btn ${gender === 'boy' ? 'on' : ''}" data-act="setGender" data-g="boy">阳光男生</button>
         </div>
       </div>
-      <div class="stage-3d-live-tags">
+      <div class="stage-3d-live-tags" id="shopHeroTags">
         <span class="tag ${previewWpItem ? 'accent' : ''}">手中武器: ${esc(activeWp ? `${activeWp.name} (+${activeWp.atk}攻)` : '职业初始武器')}</span>
         <span class="tag ${previewSkinItem ? 'accent' : ''}">当前装扮: ${esc(activeSkin ? activeSkin.name : '默认星光服')}</span>
         ${activeWp && activeWp.regionAffinity ? `<span class="tag ok">学科共鸣: ${REGION_LABEL[activeWp.regionAffinity]} +15%</span>` : ''}
@@ -238,11 +238,88 @@ function home3DRoom(s, owned) {
     <div class="home-3d-hud">
       <div>
         <h3>我的 3D 星光小屋</h3>
-        <span class="small">${prevItem ? `正在预览「${esc(prevItem.name)}」的实际摆放效果 · ${esc(prevItem.perk ? prevItem.perk.label : prevItem.desc)}` : `已陈列 ${home.count}/${home.total} 件家具 · 全科经验 +${home.allExpPct}% · 点下方「放进小屋看效果」可实时预览摆放!`}</span>
+        <span class="small" id="homeHudDesc">${prevItem ? `正在预览「${esc(prevItem.name)}」的实际摆放效果 · ${esc(prevItem.perk ? prevItem.perk.label : prevItem.desc)}` : `已陈列 ${home.count}/${home.total} 件家具 · 全科经验 +${home.allExpPct}% · 点下方「放进小屋看效果」可实时预览摆放!`}</span>
       </div>
-      ${previewId ? '<button class="btn glass sm" data-act="clearpreview">关闭预览</button>' : ''}
+      <button class="btn glass sm" id="homeClearBtn" data-act="clearpreview" ${previewId ? '' : 'hidden'}>关闭预览</button>
     </div>
   </section>`;
+}
+
+let shopHandlers = null;
+
+// 商城 3D 零闪烁原地热更新(不销毁重建 WebGLRenderer,只更新 3D 模型与下方列表/文字)
+function syncShopInPlace({ playSlash = false } = {}) {
+  const s = ctx.save;
+  const tab = ctx.shopTab;
+  const listArea = document.getElementById('shopListArea');
+  if (!listArea || !shopHandlers) return false;
+  const owned = ownedMap(s);
+  const t = now();
+
+  if (tab === 'home') {
+    if (!homeRoomCtrl || !homeRoomCtrl.active) return false;
+    homeRoomCtrl.updateHome({ ownedIds: [...owned.keys()], previewId: shopState.previewHome });
+    const home = E.homeSummary(s);
+    const prevItem = shopState.previewHome ? E.ITEMS.find((h) => h.id === shopState.previewHome && h.kind === 'home') : null;
+    const descEl = document.getElementById('homeHudDesc');
+    if (descEl) {
+      descEl.textContent = prevItem
+        ? `正在预览「${prevItem.name}」的实际摆放效果 · ${prevItem.perk ? prevItem.perk.label : prevItem.desc}`
+        : `已陈列 ${home.count}/${home.total} 件家具 · 全科经验 +${home.allExpPct}% · 点下方「放进小屋看效果」可实时预览摆放!`;
+    }
+    const clrBtn = document.getElementById('homeClearBtn');
+    if (clrBtn) clrBtn.hidden = !shopState.previewHome;
+  } else if (tab !== 'wish') {
+    if (!shopHeroCtrl || !shopHeroCtrl.active) return false;
+    const gender = E.heroGender(s);
+    const cls = E.CLASSES[s.profile.classId] || E.CLASSES.sword;
+    const equippedWp = E.equippedWeapon(s);
+    const equippedSkin = E.ITEMS.find((i) => i.id === s.equipped.skin && i.kind === 'skin') || null;
+    const previewSkinItem = shopState.previewSkin ? E.ITEMS.find((i) => i.id === shopState.previewSkin) : null;
+    const previewWpItem = shopState.previewWeapon ? E.ITEMS.find((i) => i.id === shopState.previewWeapon) : null;
+    const activeSkin = previewSkinItem || equippedSkin;
+    const activeWp = previewWpItem || equippedWp;
+    shopHeroCtrl.updateHero({
+      classId: s.profile.classId,
+      gender,
+      skin: activeSkin,
+      weapon: activeWp,
+      playSlash,
+    });
+    const titleEl = document.getElementById('shopHeroTitle');
+    if (titleEl) titleEl.textContent = `${E.heroNameOf(s)} · ${cls.name}`;
+    const badgeEl = document.getElementById('shopPortraitBadge');
+    if (badgeEl) badgeEl.innerHTML = portrait(s.profile.classId, 'proud', { skinColor: activeSkin ? activeSkin.color : undefined, gender });
+    const tagsEl = document.getElementById('shopHeroTags');
+    if (tagsEl) {
+      tagsEl.innerHTML = `<span class="tag ${previewWpItem ? 'accent' : ''}">手中武器: ${esc(activeWp ? `${activeWp.name} (+${activeWp.atk}攻)` : '职业初始武器')}</span>
+        <span class="tag ${previewSkinItem ? 'accent' : ''}">当前装扮: ${esc(activeSkin ? activeSkin.name : '默认星光服')}</span>
+        ${activeWp && activeWp.regionAffinity ? `<span class="tag ok">学科共鸣: ${REGION_LABEL[activeWp.regionAffinity]} +15%</span>` : ''}`;
+    }
+    const clrBtn = document.getElementById('shopClearBtn');
+    if (clrBtn) clrBtn.hidden = !(previewSkinItem || previewWpItem);
+    document.querySelectorAll('#shopHeroInfo .gender-seg .seg-btn').forEach((btn) => {
+      btn.classList.toggle('on', btn.dataset.g === gender);
+    });
+    if (playSlash) {
+      const vCanvas = document.getElementById('shopVfxCanvas');
+      if (shopVfx && vCanvas) {
+        const r = vCanvas.getBoundingClientRect();
+        const fxCol = (activeWp && activeWp.fxColor) || (activeSkin && activeSkin.color) || '#ffd43b';
+        shopVfx.slash(r.width * 0.54, r.height * 0.45, { col: fxCol, crit: true });
+      }
+    }
+  }
+
+  if (tab !== 'wish') {
+    const allInTab = E.ITEMS.filter((i) => i.kind === tab);
+    const list = shopState.rarity === '全部' ? allInTab : allInTab.filter((i) => i.rarity === shopState.rarity);
+    const filterBar = `<div class="chips filter">${RARITIES.map((r) => `<button class="chip-btn sm ${shopState.rarity === r ? 'on' : ''}" data-act="rarity" data-r="${r}">${r}</button>`).join('')}</div>`;
+    const body = `<div class="item-grid">${list.map((i) => itemCard(i, t, owned)).join('') || '<div class="empty"><b>这个稀有度暂无商品</b></div>'}</div>`;
+    listArea.innerHTML = `${filterBar}${body}`;
+    bind(listArea, shopHandlers);
+  }
+  return true;
 }
 
 function render() {
@@ -285,11 +362,10 @@ function render() {
         <div class="page-head glass-head"><div><h1>星光 3D 珍宝馆</h1><p>武器实时上手演武、皮肤全身 3D 换装、家具放进实景星光小屋预览——每一件都与闯关和成长深度联动!</p></div></div>
         <div class="tabs" role="tablist">${TABS.map(([k, v, ic]) => `<button class="tab ${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}" role="tab" aria-selected="${tab === k}">${icon(ic, { size: 16 })}${v}<em>${countByTab(k)}</em></button>`).join('')}</div>
         ${topStage}
-        ${filterBar}
-        ${body}
+        <div id="shopListArea">${filterBar}${body}</div>
       </main>
     </div>`,
-    {
+    shopHandlers = {
       ...appBarHandlers,
       tab: (el) => {
         ctx.shopTab = el.dataset.t;
@@ -298,7 +374,7 @@ function render() {
       },
       rarity: (el) => {
         shopState.rarity = el.dataset.r || '全部';
-        render();
+        if (!syncShopInPlace()) render();
       },
       rot3d: () => {
         if (shopHeroCtrl && shopHeroCtrl.active) {
@@ -322,28 +398,30 @@ function render() {
         if (E.setHeroGender(s, el.dataset.g)) {
           store();
           toast(el.dataset.g === 'boy' ? '已切换为阳光男生形象!' : '已切换为元气女生形象!', 'ok');
-          render();
+          if (!syncShopInPlace()) render();
         }
       },
       preview: (el) => {
         shopState.previewSkin = shopState.previewSkin === el.dataset.id ? null : el.dataset.id;
-        render();
+        if (!syncShopInPlace()) render();
       },
       previewWp: (el) => {
         shopState.previewWeapon = el.dataset.id;
-        shopState.fxTick += 1;
         sfx('slash');
-        render();
+        if (!syncShopInPlace({ playSlash: true })) {
+          shopState.fxTick += 1;
+          render();
+        }
       },
       previewHome: (el) => {
         shopState.previewHome = shopState.previewHome === el.dataset.id ? null : el.dataset.id;
-        render();
+        if (!syncShopInPlace()) render();
       },
       clearpreview: () => {
         shopState.previewSkin = null;
         shopState.previewWeapon = null;
         shopState.previewHome = null;
-        render();
+        if (!syncShopInPlace()) render();
       },
       buy: async (el) => {
         const item = E.ITEMS.find((i) => i.id === el.dataset.id);
