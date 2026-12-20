@@ -48,6 +48,24 @@ const MOB_POKE_LINES = [
   '小心我的知识考题，接招吧小守护者！',
 ];
 
+const HERO_MOOD_META = {
+  ready: { ico: '✨', label: '斗志满满', cls: 'mood-taunt' },
+  attack: { ico: '⚔️', label: '精准出击', cls: 'mood-shock' },
+  crit: { ico: '⚡', label: '破防暴击', cls: 'mood-rage' },
+  combo: { ico: '🔥', label: '连击爆发', cls: 'mood-rage' },
+  skill: { ico: '🌟', label: '星光觉醒', cls: 'mood-shield' },
+  block: { ico: '🛡️', label: '完美格挡', cls: 'mood-shield' },
+  heal: { ico: '💚', label: '活力回复', cls: 'mood-defeated' },
+  hurt: { ico: '😤', label: '稳住反击', cls: 'mood-hurt' },
+  victory: { ico: '🎉', label: '漂亮凯旋', cls: 'mood-defeated' },
+};
+const HERO_CHEER_LINES = [
+  '我已经准备好啦，放马过来吧！',
+  '星光与智慧同在，这一关稳稳拿下！',
+  '仔细读题、一步步思考，我一定行！',
+  '看我的招牌连击，绝不退缩！',
+];
+
 let bossMoodTimer = null;
 function showBossMood(mood, text) {
   const el = document.getElementById('bossMood');
@@ -59,6 +77,19 @@ function showBossMood(mood, text) {
   bossMoodTimer = setTimeout(() => {
     if (el.isConnected) el.classList.remove('show');
   }, 2600);
+}
+
+let heroMoodTimer = null;
+function showHeroMood(mood, text) {
+  const el = document.getElementById('heroMood');
+  if (!el) return;
+  const meta = HERO_MOOD_META[mood] || HERO_MOOD_META.ready;
+  el.className = `hero-mood-bubble show ${meta.cls}`;
+  el.innerHTML = `<span class="bm-ico">${meta.ico}</span><span class="bm-body"><em>${meta.label}</em><b>${esc(text)}</b></span>`;
+  clearTimeout(heroMoodTimer);
+  heroMoodTimer = setTimeout(() => {
+    if (el.isConnected) el.classList.remove('show');
+  }, 2300);
 }
 
 const alive = (b) => ctx.battle === b && ctx.screen === 'battle';
@@ -98,7 +129,10 @@ function start(stageId, reviewEntry) {
     setTimeout(() => {
       if (!alive(b)) return;
       showBossMood('taunt', BOSS_TAUNTS[b.region.id] || '来吧,小守护者,接受我的考验!');
-      if (battle3D && battle3D.active) battle3D.bossTaunt();
+      if (battle3D && battle3D.active) {
+      battle3D.bossTaunt();
+      battle3D.setCombo(b.combo);
+    }
     }, 450);
   }
   const open = b.isBoss
@@ -141,8 +175,8 @@ function frame() {
         </header>
         <div class="turn-badge" id="turn"></div>
         <div class="arena-stage">
-          <div class="fighter hero-side">
-            <div class="unit-tag hero-tag"><span class="unit-mini-face">${portrait(s.profile.classId, 'proud', { skinColor: skinColor(), gender: E.heroGender(s) })}</span><b>${esc(E.heroNameOf(s))}</b><span>${esc(cls.name)}</span></div>
+          <div class="fighter hero-side" data-act="cheer" title="点我鼓劲互动">
+            <div class="unit-tag hero-tag"><span class="unit-mini-face" id="heroMiniFace">${portrait(s.profile.classId, 'proud', { skinColor: skinColor(), gender: E.heroGender(s) })}</span><b>${esc(E.heroNameOf(s))}</b><span>${esc(cls.name)}</span></div>
             <div class="hero-wrap" id="hero" data-face="${s.profile.classId}">${hero3D(s.profile.classId, { gender: E.heroGender(s), skinColor: skinColor(), weapon: E.equippedWeapon(s) })}</div>
             <div class="fighter-dais hero-dais" aria-hidden="true"><i></i></div>
           </div>
@@ -151,6 +185,7 @@ function frame() {
         <canvas class="vfx-canvas" id="vfxCanvas" aria-hidden="true"></canvas>
         <div class="fx-layer" id="fx" aria-hidden="true"></div>
         <div class="callout" id="callout" aria-live="polite"></div>
+        <div class="hero-mood-bubble" id="heroMood" aria-live="polite"></div>
         <div class="boss-mood-bubble" id="bossMood" aria-live="polite"></div>
         <div class="phase-banner" id="phaseBanner" aria-live="polite"></div>
       </section>
@@ -198,8 +233,17 @@ function frame() {
         const m2 = b2 && C.activeMonster(b2);
         if (!m2 || m2.hp <= 0 || m2.fled) return;
         sfx('bump');
-        if (battle3D && battle3D.active) battle3D.bossTaunt();
+        if (battle3D && battle3D.active) {
+      battle3D.bossTaunt();
+      battle3D.setCombo(b.combo);
+    }
         showBossMood('taunt', `${m2.name}：${MOB_POKE_LINES[Math.floor(Math.random() * MOB_POKE_LINES.length)]}`);
+      },
+      cheer: () => {
+        const s2 = ctx.save;
+        sfx('sparkle');
+        if (battle3D && battle3D.active) battle3D.cheer();
+        showHeroMood('ready', `${E.heroNameOf(s2)}：${HERO_CHEER_LINES[Math.floor(Math.random() * HERO_CHEER_LINES.length)]}`);
       },
     },
   );
@@ -230,6 +274,7 @@ function frame() {
       gender: E.heroGender(s),
       skin: activeSkin,
       weapon: wp,
+      auraColor: E.heroAuraColor(s),
       regionId: b.region.id,
       boss: !!(curM ? curM.boss : b.isBoss),
       monsterName: curM ? curM.name : '',
@@ -758,12 +803,28 @@ async function onCorrect(given, t) {
   if (!alive(b)) return;
   const curMHit = C.activeMonster(b);
   const foeName = curMHit ? curMHit.name : '对手';
-  if (killed && battle3D && battle3D.active) battle3D.defeat();
-  if (killed) showBossMood('defeated', b.isBoss ? '好厉害的小守护者……这关算你赢啦!' : `${foeName}：呜哇，我服了，给你让路！`);
-  else if (hit.weakHit) showBossMood('shock', `${foeName}：唔!你怎么看穿了我的弱点?!`);
-  else if (hit.armored) showBossMood('shield', '哼!我的全力护甲挡住了一半威力!');
-  else if (b.combo >= 3) showBossMood('dizzy', `${foeName}：哎呀，${b.combo} 连击太快了，我都头晕啦！`);
-  else showBossMood('hurt', `${foeName}：哎哟！这一招真厉害！`);
+  const heroNm = E.heroNameOf(s);
+  if (battle3D && battle3D.active) battle3D.setCombo(b.combo);
+  if (killed && battle3D && battle3D.active) {
+    battle3D.defeat();
+    battle3D.victory();
+  }
+  if (killed) {
+    showBossMood('defeated', b.isBoss ? '好厉害的小守护者……这关算你赢啦!' : `${foeName}：呜哇，我服了，给你让路！`);
+    showHeroMood('victory', `${heroNm}：耶！成功击退 ${foeName}！`);
+  } else if (hit.weakHit) {
+    showBossMood('shock', `${foeName}：唔!你怎么看穿了我的弱点?!`);
+    showHeroMood('crit', `${heroNm}：看穿弱点了！接我这一记暴击！`);
+  } else if (hit.armored) {
+    showBossMood('shield', '哼!我的全力护甲挡住了一半威力!');
+    showHeroMood('attack', `${heroNm}：护甲再厚也挡不住我！`);
+  } else if (b.combo >= 3) {
+    showBossMood('dizzy', `${foeName}：哎呀，${b.combo} 连击太快了，我都头晕啦！`);
+    showHeroMood('combo', `${heroNm}：${b.combo} 连击全开！势不可挡！`);
+  } else {
+    showBossMood('hurt', `${foeName}：哎哟！这一招真厉害！`);
+    showHeroMood('attack', `${heroNm}：稳稳命中！思路越来越清晰啦！`);
+  }
   renderFoe({ hit: !killed, defeated: killed });
   renderStatus();
   if (hit.weakHit && hit.armored) setCallout('弱点命中,但被 Boss 护甲减半', 'armor');
@@ -1002,7 +1063,10 @@ async function onWrong(given, t) {
   if (b.attempt === 1) {
     C.resolveFirstWrong(b, s);
     sfx('bump');
-    if (battle3D && battle3D.active) battle3D.bossTaunt();
+    if (battle3D && battle3D.active) {
+      battle3D.bossTaunt();
+      battle3D.setCombo(b.combo);
+    }
     const curMW = C.activeMonster(b);
     if (curMW) showBossMood('taunt', `${curMW.name}：嘻嘻，差一点点哦，再仔细想想！`);
     renderStatus();
@@ -1024,9 +1088,15 @@ async function onWrong(given, t) {
 
   // 第二次仍答错:收起弹窗全屏演出怪物反击/护盾格挡 → 再弹出分步讲解与“我明白了”
   const res = C.resolveSecondWrong(b, s, { given, now: t });
+  if (battle3D && battle3D.active) battle3D.setCombo(b.combo);
   setQuestionOpen(false);
   await playEnemyAttack(res.block);
   if (!alive(b)) return;
+  if (res.block === 'shield' || res.block === 'guard') {
+    showHeroMood('block', `${E.heroNameOf(s)}：护盾完美挡住了！再仔细看一遍思路！`);
+  } else {
+    showHeroMood('hurt', `${E.heroNameOf(s)}：没关系，看懂讲解我马上反击回来！`);
+  }
   setQuestionOpen(true);
   renderStatus();
   showAnswer();
@@ -1214,6 +1284,7 @@ function useClassSkill() {
     if (sid === 'harmony') b.insp = Math.min(100, b.insp + 15);
     sfx('heal');
     if (battle3D && battle3D.active) battle3D.heal();
+    showHeroMood('heal', `${E.heroNameOf(ctx.save)}：状态满满，继续前进！`);
     const arena = document.getElementById('arena');
     const hero = document.getElementById('hero');
     if (battleVfx && arena && hero) {
@@ -1227,6 +1298,8 @@ function useClassSkill() {
     b.insp -= cls.skill.cost;
     b.classSkillOn = sid;
     sfx('charge');
+    if (battle3D && battle3D.active) battle3D.castSkill(E.heroAuraColor(ctx.save));
+    showHeroMood('skill', `${E.heroNameOf(ctx.save)}：${cls.skill.name}，蓄力觉醒！`);
     if (sid === 'insight' && b.q && b.q.type === 'choice' && !b.eliminated) {
       b.eliminated = true;
       const candidates = [...document.querySelectorAll('.opt')].filter((btn) => Number(btn.dataset.i) !== b.q.answer && !btn.disabled && !btn.classList.contains('gone'));

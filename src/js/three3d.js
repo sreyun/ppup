@@ -1111,10 +1111,27 @@ export function mountHome3D(canvas, { ownedIds = [], previewId = null } = {}) {
   };
 }
 
-// ================ 导出 3: 全屏 3D 实时拟真战斗舞台(含双边攻防动作、飞行弹道、斩击弧光、冲击波与护盾穹顶) ================
-export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId, boss, monsterName = '' } = {}) {
+// ================ 导出 3: 全屏 3D 实时拟真战斗舞台(含双边攻防动作、飞行弹道、斩击弧光、冲击波、护盾穹顶、连击星环与英雄蓄力/欢呼动作) ================
+export function mountBattle3D(canvas, { classId, gender, skin, weapon, auraColor = '#ffd43b', regionId, boss, monsterName = '' } = {}) {
   const renderer = createRenderer(canvas);
-  if (!renderer) return { active: false, attack() {}, enemyAttack() {}, heal() {}, defeat() {}, flee() {}, bossPhaseChange() {}, bossTaunt() {}, setMonster() {}, destroy() {} };
+  if (!renderer) {
+    return {
+      active: false,
+      attack() {},
+      enemyAttack() {},
+      heal() {},
+      castSkill() {},
+      cheer() {},
+      victory() {},
+      setCombo() {},
+      defeat() {},
+      flee() {},
+      bossPhaseChange() {},
+      bossTaunt() {},
+      setMonster() {},
+      destroy() {},
+    };
+  }
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 60);
@@ -1132,9 +1149,10 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
   ground.receiveShadow = true;
   scene.add(ground);
 
+  const heroAuraHex = hexColor(auraColor, 0xffd43b);
   const heroRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.95, 0.032, 8, 36),
-    new THREE.MeshBasicMaterial({ color: 0xffd43b, transparent: true, opacity: 0.72 }),
+    new THREE.TorusGeometry(0.95, 0.036, 8, 36),
+    new THREE.MeshBasicMaterial({ color: heroAuraHex, transparent: true, opacity: 0.8 }),
   );
   heroRing.rotation.x = Math.PI / 2;
   heroRing.position.set(-2.35, 0.03, 0);
@@ -1153,19 +1171,30 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
   hero.rotation.y = 0.18;
   scene.add(hero);
 
+  // 英雄专属连击星光浮游微粒(3/5/8 连击时亮起并加速环绕)
+  const heroMotes = [];
+  const moteMat = new THREE.MeshBasicMaterial({ color: heroAuraHex, transparent: true, opacity: 0.0 });
+  const moteGeo = new THREE.OctahedronGeometry(0.08, 0);
+  for (let i = 0; i < 6; i++) {
+    const m = new THREE.Mesh(moteGeo, moteMat);
+    m.visible = false;
+    scene.add(m);
+    heroMotes.push({ obj: m, phase: (i * Math.PI) / 3 });
+  }
+
   let foe = buildMonster3D({ regionId, boss, monsterName });
   foe.position.set(2.35, 0, 0);
   foe.rotation.y = -0.18;
   scene.add(foe);
 
-  // 3D 动态战斗特效件: 英雄能量斩击弧 / 飞行法球弹道 / 命中冲击波环 / 英雄护盾穹顶 / 治疗光环
-  const slashMat = new THREE.MeshBasicMaterial({ color: 0xffd43b, transparent: true, opacity: 0, side: THREE.DoubleSide });
+  // 3D 动态战斗特效件: 英雄能量斩击弧 / 飞行法球弹道 / 命中冲击波环 / 英雄护盾穹顶 / 治疗与技能光环
+  const slashMat = new THREE.MeshBasicMaterial({ color: heroAuraHex, transparent: true, opacity: 0, side: THREE.DoubleSide });
   const slashArc = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.085, 8, 28, Math.PI * 0.95), slashMat);
   slashArc.position.set(1.6, 1.25, 0.35);
   slashArc.visible = false;
   scene.add(slashArc);
 
-  const projMat = new THREE.MeshBasicMaterial({ color: 0xffd43b, transparent: true, opacity: 0 });
+  const projMat = new THREE.MeshBasicMaterial({ color: heroAuraHex, transparent: true, opacity: 0 });
   const projMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 1), projMat);
   projMesh.visible = false;
   scene.add(projMesh);
@@ -1192,6 +1221,9 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
   const sparks = createSparkPool(scene);
   let heroAnim = 0;
   let heroHurtAnim = 0;
+  let heroSkillAnim = 0;
+  let heroCheerAnim = 0;
+  let heroCombo = 0;
   let foeHitAnim = 0;
   let foeHitWeak = false;
   let foeAtkAnim = 0;
@@ -1244,6 +1276,20 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
       for (const f of hero.userData.skinAura.userData.flap || []) f.obj.rotation.y = f.side * (0.2 + Math.sin(t * 3.4) * 0.25);
     }
 
+    // 连击星光微粒环绕(>= 2 连击激活)
+    const activeMotes = heroCombo >= 5 ? 6 : heroCombo >= 3 ? 4 : heroCombo >= 2 ? 2 : 0;
+    moteMat.opacity = activeMotes ? 0.82 : 0;
+    const moteSpd = 1.8 + Math.min(2.6, heroCombo * 0.28);
+    for (let i = 0; i < heroMotes.length; i++) {
+      const hm = heroMotes[i];
+      hm.obj.visible = i < activeMotes;
+      if (hm.obj.visible) {
+        const a = t * moteSpd + hm.phase;
+        hm.obj.position.set(hero.position.x + Math.cos(a) * 1.02, 1.05 + Math.sin(a * 2) * 0.32, Math.sin(a) * 0.45);
+        hm.obj.rotation.y = a * 2;
+      }
+    }
+
     if (heroAnim > 0) {
       heroAnim = Math.max(0, heroAnim - dt * 2.1);
       const p = 1 - heroAnim;
@@ -1253,6 +1299,18 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
       hero.rotation.z = -lunge * 0.14;
       hero.userData.rightArm.rotation.x = -lunge * 1.75;
       hero.userData.rightArm.position.z = 0.24 + lunge * 0.52;
+    } else if (heroSkillAnim > 0) {
+      heroSkillAnim = Math.max(0, heroSkillAnim - dt * 1.6);
+      const s = Math.sin(heroSkillAnim * Math.PI);
+      hero.position.y = s * 0.48;
+      hero.rotation.y = 0.18 + s * 0.55;
+      hero.userData.rightArm.rotation.x = -s * 1.45;
+    } else if (heroCheerAnim > 0) {
+      heroCheerAnim = Math.max(0, heroCheerAnim - dt * 1.9);
+      const s = Math.abs(Math.sin(heroCheerAnim * Math.PI * 2));
+      hero.position.y = s * 0.42;
+      hero.rotation.z = Math.sin(heroCheerAnim * Math.PI * 2) * 0.1;
+      hero.userData.rightArm.rotation.x = -0.9 - s * 0.65;
     } else if (heroHurtAnim > 0) {
       heroHurtAnim = Math.max(0, heroHurtAnim - dt * 2.6);
       const s = Math.sin(heroHurtAnim * Math.PI);
@@ -1263,6 +1321,7 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
       hero.position.x += (-2.35 - hero.position.x) * Math.min(1, dt * 8);
       hero.position.y += (0 - hero.position.y) * Math.min(1, dt * 8);
       hero.rotation.z += (0 - hero.rotation.z) * Math.min(1, dt * 8);
+      hero.rotation.y += (0.18 - hero.rotation.y) * Math.min(1, dt * 8);
       hero.userData.rightArm.rotation.x = Math.sin(t * 2.1) * 0.08;
       hero.userData.rightArm.position.z = 0.24;
       if (hero.userData.charMat) hero.userData.charMat.color.setRGB(1, 1, 1);
@@ -1459,8 +1518,30 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
       }, 190);
     },
     heal() {
+      healMat.color.set('#51cf66');
       healAnim = 1.0;
+      heroCheerAnim = 0.7;
       sparks.burst(new THREE.Vector3(-2.35, 1.1, 0.2), '#51cf66', 34);
+    },
+    castSkill(color) {
+      const fx = color || auraColor || '#a78bfa';
+      healMat.color.set(fx);
+      healAnim = 1.0;
+      heroSkillAnim = 1.0;
+      sparks.burst(new THREE.Vector3(-2.35, 1.25, 0.2), fx, 38);
+    },
+    cheer() {
+      heroCheerAnim = 1.0;
+      sparks.burst(new THREE.Vector3(-2.35, 1.4, 0.2), auraColor || '#ffd43b', 22);
+    },
+    victory() {
+      heroCheerAnim = 1.2;
+      healMat.color.set('#ffd43b');
+      healAnim = 1.0;
+      sparks.burst(new THREE.Vector3(-2.35, 1.45, 0.2), '#ffd43b', 42);
+    },
+    setCombo(n = 0) {
+      heroCombo = Math.max(0, Number(n) || 0);
     },
     defeat() {
       foeExitMode = 'defeat';

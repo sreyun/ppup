@@ -83,7 +83,7 @@ function heroCard(t) {
       </div>
       <div class="muted small">攻击力 ${atk}${wp ? ` · ${esc(wp.name)}` : ''}${home.allExpPct ? ` · 小屋+${home.allExpPct}%经验` : ''}</div>
       <div class="hero-show-skill">${icon('sparkle', { size: 13 })}<span>招牌:${esc(cls.skill.name)}</span></div>
-      <button class="btn ghost sm hero-switch-btn" data-act="switchcls" title="切换形象性别或每日免费换一次职业">${icon('refresh', { size: 14 })}${canSwitch ? '换形象 / 换职业' : '切换形象(今日已换职)'}</button>
+      <button class="btn ghost sm hero-switch-btn" data-act="switchcls" title="自定义昵称、角色名、光环色、性别形象或换职业">${icon('refresh', { size: 14 })}定制角色 / 改名${canSwitch ? ' / 换职业' : ''}</button>
     </div>
   </section>`;
 }
@@ -93,12 +93,16 @@ function openClassSwitchModal() {
   const t = now();
   const canSwitch = E.canSwitchClass(s, t);
   const gender = E.heroGender(s);
+  const aura = E.heroAuraColor(s);
+  const auraSwatches = E.HERO_AURA_PRESETS.map(
+    (a) => `<button type="button" class="aura-swatch ${a.color === aura ? 'on' : ''}" data-act="pickaura" data-c="${a.color}" title="${a.name}" style="--sw:${a.color}"><i></i><span>${a.name}</span></button>`,
+  ).join('');
   const cards = Object.values(E.CLASSES)
     .map((c) => {
       const cur = c.id === s.profile.classId;
       const hName = gender === 'boy' ? c.heroBoy || c.hero : c.heroGirl || c.hero;
       return `<button class="class-card ${cur ? 'on' : ''}" data-act="pickcls" data-c="${c.id}" ${cur || !canSwitch ? 'disabled' : ''}>
-        <div class="face-lg">${portrait(c.id, 'proud', { gender })}</div>
+        <div class="face-lg" style="box-shadow:0 0 0 2.5px ${aura}">${portrait(c.id, 'proud', { gender, skinColor: aura })}</div>
         <b>${c.name}${cur ? ' (当前)' : ''}</b>
         <span class="muted small">${hName} · 适合${c.style}</span>
         <div class="class-rule"><span class="tag">被动</span><span>${esc(c.passive)}</span></div>
@@ -108,11 +112,22 @@ function openClassSwitchModal() {
     .join('');
   modal(
     `<div class="class-step-head">
-       <div><h3>切换形象与职业</h3><p class="muted small">${canSwitch ? '形象性别可随时免费切换;5 大职业每天可免费换一次。' : '形象性别可随时切换;今天已换过职业,明天可再换职业。'}</p></div>
+       <div><h3>自定义角色与职业</h3><p class="muted small">可随时自定义玩家昵称、英雄角色名、专属光环色与性别形象；5 大职业每天可免费换一次。</p></div>
        <div class="seg gender-seg">
          <button type="button" class="seg-btn ${gender === 'girl' ? 'on' : ''}" data-act="pickgender" data-g="girl">元气女生</button>
          <button type="button" class="seg-btn ${gender === 'boy' ? 'on' : ''}" data-act="pickgender" data-g="boy">阳光男生</button>
        </div>
+     </div>
+     <div class="hero-designer-bar light">
+       <div class="field-row">
+         <label class="field"><span>玩家昵称（最多 12 字）</span><input id="hubNick" type="text" maxlength="12" value="${esc(s.profile.nickname || '')}" placeholder="输入你的冒险昵称"></label>
+         <label class="field"><span>自定义英雄角色名（选填，留空默认）</span><input id="hubHeroName" type="text" maxlength="12" value="${esc(s.profile.customHeroName || '')}" placeholder="例如 星耀剑神 / 留空默认"></label>
+       </div>
+       <div class="field">
+         <span>专属角色光环色（实时生效于 3D 战斗舞台）</span>
+         <div class="aura-swatches">${auraSwatches}</div>
+       </div>
+       <div class="btns" style="margin-top:8px"><button type="button" class="btn primary sm" data-act="saveprofile">保存昵称与角色设计</button></div>
      </div>
      <div class="class-grid class-grid-5">${cards}</div>
      <div class="btns end"><button class="btn ghost" data-act="close">关闭</button></div>`,
@@ -124,6 +139,24 @@ function openClassSwitchModal() {
           openClassSwitchModal();
           render();
         }
+      },
+      pickaura: (el) => {
+        E.updateHeroProfile(s, { auraColor: el.dataset.c });
+        store();
+        toast('专属角色光环色已更新!', 'ok');
+        openClassSwitchModal();
+        render();
+      },
+      saveprofile: () => {
+        const nickEl = document.getElementById('hubNick');
+        const heroEl = document.getElementById('hubHeroName');
+        const nick = nickEl ? nickEl.value.trim() : '';
+        if (!nick) return toast('玩家昵称不能为空哦', 'warn');
+        E.updateHeroProfile(s, { nickname: nick, customHeroName: heroEl ? heroEl.value : '' });
+        store();
+        toast('已保存你的自定义昵称与角色设计!', 'ok');
+        closeModal();
+        render();
       },
       pickcls: (el) => {
         try {

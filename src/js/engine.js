@@ -66,6 +66,16 @@ export const CLASSES = {
   },
 };
 
+// 6 套可自由定制的英雄光环主题色
+export const HERO_AURA_PRESETS = [
+  { id: 'gold', name: '星光金', color: '#ffd43b' },
+  { id: 'sky', name: '苍穹蓝', color: '#38bdf8' },
+  { id: 'violet', name: '秘境紫', color: '#a78bfa' },
+  { id: 'emerald', name: '翡翠绿', color: '#34d399' },
+  { id: 'crimson', name: '烈焰红', color: '#fb7185' },
+  { id: 'amber', name: '晨曦橙', color: '#fb923c' },
+];
+
 export function heroGender(save) {
   const p = (save && save.profile) || {};
   if (p.gender === 'boy' || p.gender === 'girl') return p.gender;
@@ -75,14 +85,40 @@ export function heroGender(save) {
 
 export function heroNameOf(save) {
   const p = (save && save.profile) || {};
+  const custom = String(p.customHeroName || '').trim().slice(0, 12);
+  if (custom) return custom;
   const cls = CLASSES[p.classId] || CLASSES.sword;
   return heroGender(save) === 'boy' ? cls.heroBoy || cls.hero : cls.heroGirl || cls.hero;
+}
+
+export function heroAuraColor(save) {
+  const c = save && save.profile && save.profile.auraColor;
+  if (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) return c;
+  return HERO_AURA_PRESETS[0].color;
 }
 
 export function setHeroGender(save, gender) {
   if (!save || !save.profile) return false;
   if (gender !== 'boy' && gender !== 'girl') return false;
   save.profile.gender = gender;
+  return true;
+}
+
+export function updateHeroProfile(save, { nickname, customHeroName, gender, auraColor } = {}) {
+  if (!save || !save.profile) return false;
+  if (typeof nickname === 'string') {
+    const clean = nickname.replace(/[<>&"'`]/g, '').trim().slice(0, 12);
+    if (clean) save.profile.nickname = clean;
+  }
+  if (typeof customHeroName === 'string') {
+    save.profile.customHeroName = customHeroName.replace(/[<>&"'`]/g, '').trim().slice(0, 12);
+  }
+  if (gender === 'boy' || gender === 'girl') {
+    save.profile.gender = gender;
+  }
+  if (typeof auraColor === 'string' && /^#[0-9a-f]{6}$/i.test(auraColor)) {
+    save.profile.auraColor = auraColor;
+  }
   return true;
 }
 
@@ -127,16 +163,19 @@ export function ackParentNote(save, now) {
 }
 
 // ---------------- 存档 ----------------
-export function createSave({ grade, term = '上', nickname, classId, gender, favorite, pinHash, now }) {
+export function createSave({ grade, term = '上', nickname, classId, gender, customHeroName = '', auraColor = '', favorite, pinHash, now }) {
   const cls = CLASSES[classId] || CLASSES.sword;
   const g = gender === 'boy' || gender === 'girl' ? gender : cls.defaultGender || 'girl';
+  const cleanNick = String(nickname || '').replace(/[<>&"'`]/g, '').trim().slice(0, 12) || '勇敢的小鹿';
+  const cleanHero = String(customHeroName || '').replace(/[<>&"'`]/g, '').trim().slice(0, 12);
+  const cleanAura = typeof auraColor === 'string' && /^#[0-9a-f]{6}$/i.test(auraColor) ? auraColor : HERO_AURA_PRESETS[0].color;
   return {
     version: SAVE_VERSION,
     createdAt: now,
     updatedAt: now,
     parent: { pinHash, consentAt: now },
     settings: { sessionMinutes: grade <= 2 ? 15 : 25, dailyMinutes: grade <= 2 ? 30 : 45, eyeBreakMinutes: 15, windowStart: 7, windowEnd: 21, voice: true, sfx: true, voiceChat: true, aiTutor: false, demoDue: false },
-    profile: { nickname, grade, term, classId: cls.id, gender: g },
+    profile: { nickname: cleanNick, grade, term, classId: cls.id, gender: g, customHeroName: cleanHero, auraColor: cleanAura },
     hero: { level: 1, exp: 0 },
     wallet: { gold: 0, tickets: 0 },
     ledger: [],

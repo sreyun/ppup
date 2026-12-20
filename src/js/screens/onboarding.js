@@ -176,17 +176,21 @@ function render() {
       return obTalk({ role: 'star', text: ob.grade <= 2 ? '嘿嘿,我是小星!以后我们一起打怪,题目我来帮你读哦。' : '嗨,我是小星。以后打怪我陪着你,遇到难题我们一起想办法!', emotion: 'playful' });
     });
   } else if (s === 3) {
+    const curNick = (ob.customNick || (ob.adj + ob.noun)).trim();
     mount(
       shell(
         3,
         `<div class="theater-card">
           <h1>领取你的守护者徽章</h1>
-          <p class="lead">挑一个响亮的冒险称号,不需要填写真实姓名。</p>
-          <div class="name-preview">${esc(ob.adj + ob.noun)}</div>
-          <div class="pick-label">选一个形容词</div>
-          <div class="chips">${ADJ.map((a) => `<button class="chip-btn ${a === ob.adj ? 'on' : ''}" data-act="adj" data-v="${a}" aria-pressed="${a === ob.adj}">${a}</button>`).join('')}</div>
+          <p class="lead">可以直接输入自定义昵称，也可以一键随机或快速拼词（请勿填写真实姓名）。</p>
+          <div class="custom-nick-row">
+            <input id="customNick" type="text" maxlength="12" value="${esc(curNick)}" placeholder="输入你的专属冒险昵称（最多 12 字）">
+            <button type="button" class="btn secondary" data-act="randnick">🎲 随机一个</button>
+          </div>
+          <div class="pick-label">或快速拼词 · 选一个形容词</div>
+          <div class="chips">${ADJ.map((a) => `<button class="chip-btn ${a === ob.adj && !ob.customNick ? 'on' : ''}" data-act="adj" data-v="${a}" aria-pressed="${a === ob.adj}">${a}</button>`).join('')}</div>
           <div class="pick-label">再选一个名字</div>
-          <div class="chips">${NOUN.map((n) => `<button class="chip-btn ${n === ob.noun ? 'on' : ''}" data-act="noun" data-v="${n}" aria-pressed="${n === ob.noun}">${n}</button>`).join('')}</div>
+          <div class="chips">${NOUN.map((n) => `<button class="chip-btn ${n === ob.noun && !ob.customNick ? 'on' : ''}" data-act="noun" data-v="${n}" aria-pressed="${n === ob.noun}">${n}</button>`).join('')}</div>
           <div class="btns end"><button class="btn ghost" data-act="prev">上一步</button><button class="btn primary lg" data-act="next">就叫这个!</button></div>
         </div>`,
       ),
@@ -196,21 +200,34 @@ function render() {
           ob.step = 2;
           render();
         },
+        randnick: () => {
+          ob.adj = ADJ[Math.floor(Math.random() * ADJ.length)];
+          ob.noun = NOUN[Math.floor(Math.random() * NOUN.length)];
+          ob.customNick = '';
+          render();
+        },
         adj: (el) => {
           ob.adj = el.dataset.v;
+          ob.customNick = '';
           render();
         },
         noun: (el) => {
           ob.noun = el.dataset.v;
+          ob.customNick = '';
           render();
         },
         next: () => {
+          const inp = document.getElementById('customNick');
+          const typed = inp ? inp.value.replace(/[<>&"'`]/g, '').trim().slice(0, 12) : '';
+          if (!typed) return toast('请先输入或选择一个冒险昵称', 'warn');
+          ob.customNick = typed;
           ob.step = 4;
           render();
         },
       },
     );
   } else if (s === 4) {
+    const curNick = ob.customNick || (ob.adj + ob.noun);
     mount(
       shell(
         4,
@@ -239,15 +256,20 @@ function render() {
         },
       },
     );
-    obTalk({ role: 'star', text: `${ob.adj}${ob.noun},你平时最喜欢什么呀?告诉我嘛,我记在小本本里!`, emotion: 'playful' });
+    obTalk({ role: 'star', text: `${curNick},你平时最喜欢什么呀?告诉我嘛,我记在小本本里!`, emotion: 'playful' });
   } else if (s === 5) {
     const g = ob.gender === 'boy' ? 'boy' : 'girl';
+    const aura = ob.auraColor || E.HERO_AURA_PRESETS[0].color;
+    const customHero = ob.customHeroName || '';
+    const auraSwatches = E.HERO_AURA_PRESETS.map(
+      (a) => `<button type="button" class="aura-swatch ${a.color === aura ? 'on' : ''}" data-act="aura" data-c="${a.color}" title="${a.name}" style="--sw:${a.color}"><i></i><span>${a.name}</span></button>`,
+    ).join('');
     const cards = Object.values(E.CLASSES)
       .map((c) => {
-        const hName = g === 'boy' ? c.heroBoy || c.hero : c.heroGirl || c.hero;
+        const hName = customHero || (g === 'boy' ? c.heroBoy || c.hero : c.heroGirl || c.hero);
         return `<button class="class-card" data-act="cls" data-c="${c.id}">
-          <div class="face-xl">${portrait(c.id, 'proud', { gender: g })}</div>
-          <b>${c.name} · ${hName}</b><span class="muted small">适合${c.style}</span>
+          <div class="face-xl" style="box-shadow:0 0 0 3px ${aura}, 0 0 22px ${aura}55">${portrait(c.id, 'proud', { gender: g, skinColor: aura })}</div>
+          <b>${c.name} · ${esc(hName)}</b><span class="muted small">适合${c.style}</span>
           <div class="class-rule"><span class="tag">被动</span><span>${esc(c.passive)}</span></div>
           <div class="class-rule"><span class="tag accent">招牌</span><span>${c.skill.name}:${esc(c.skill.desc)}</span></div>
         </button>`;
@@ -259,12 +281,22 @@ function render() {
         `<div class="theater-card wide">
           <div class="class-step-head">
             <div>
-              <h1>选择你的形象与星光职业</h1>
-              <p class="lead">先选男生/女生形象,再选 5 大特色职业之一。所有职业一样强,每天还可在主城免费切换!</p>
+              <h1>自定义你的专属角色与星光职业</h1>
+              <p class="lead">自由设计性别形象、专属角色名与星光光环色，再选 5 大职业之一启程（随时可在主城重新定制）!</p>
             </div>
             <div class="seg gender-seg" role="tablist" aria-label="形象性别选择">
               <button type="button" class="seg-btn ${g === 'girl' ? 'on' : ''}" data-act="gender" data-g="girl">元气女生</button>
               <button type="button" class="seg-btn ${g === 'boy' ? 'on' : ''}" data-act="gender" data-g="boy">阳光男生</button>
+            </div>
+          </div>
+          <div class="hero-designer-bar">
+            <label class="field">
+              <span>自定义英雄角色名（选填，留空用职业默认名）</span>
+              <input id="customHeroName" type="text" maxlength="12" value="${esc(customHero)}" placeholder="例如 星耀剑神 / 清风侠 / 留空默认">
+            </label>
+            <div class="field">
+              <span>专属角色光环色（实时生效于 3D 战斗舞台）</span>
+              <div class="aura-swatches">${auraSwatches}</div>
             </div>
           </div>
           <div class="class-grid class-grid-5">${cards}</div>
@@ -278,12 +310,34 @@ function render() {
           render();
         },
         gender: (el) => {
+          const inp = document.getElementById('customHeroName');
+          if (inp) ob.customHeroName = inp.value.trim().slice(0, 12);
           ob.gender = el.dataset.g === 'boy' ? 'boy' : 'girl';
+          render();
+        },
+        aura: (el) => {
+          const inp = document.getElementById('customHeroName');
+          if (inp) ob.customHeroName = inp.value.trim().slice(0, 12);
+          ob.auraColor = el.dataset.c;
           render();
         },
         cls: (el) => {
           const t = now();
-          const save = E.createSave({ grade: ob.grade, term: ob.term || '上', nickname: ob.adj + ob.noun, classId: el.dataset.c, gender: g, favorite: ob.favorite, pinHash: ob.pinHash, now: t });
+          const inp = document.getElementById('customHeroName');
+          const heroNm = inp ? inp.value.replace(/[<>&"'`]/g, '').trim().slice(0, 12) : ob.customHeroName || '';
+          const finalNick = ob.customNick || (ob.adj + ob.noun);
+          const save = E.createSave({
+            grade: ob.grade,
+            term: ob.term || '上',
+            nickname: finalNick,
+            classId: el.dataset.c,
+            gender: g,
+            customHeroName: heroNm,
+            auraColor: aura,
+            favorite: ob.favorite,
+            pinHash: ob.pinHash,
+            now: t,
+          });
           E.ensureDaily(save, t);
           const cid = ob.addChild ? newChildId() : 'primary';
           upsertChild(save, cid);
