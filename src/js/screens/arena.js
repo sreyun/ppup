@@ -1,8 +1,9 @@
 // 星光擂台:全服/分年级实时排名 + 多人在线互动 1v1 KO 对战(支持好友房间号、真人自动匹配、实时互动表情与弹窗答题)
 import { ctx, go, register, onNavigate, now, store } from '../ctx.js';
-import { mount, esc, toast, appBar, appBarHandlers } from '../ui.js';
+import { mount, esc, toast, appBar, appBarHandlers, skinColor } from '../ui.js';
 import { icon } from '../icons.js';
-import { portrait, sceneBackdrop } from '../art.js';
+import { portrait, hero3D, sceneBackdrop } from '../art.js';
+import { createVfxStage } from '../vfx.js';
 import { courseOf, kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import { sfx } from '../sfx.js';
@@ -56,7 +57,16 @@ function readDuelQuestion(q) {
   }
 }
 
+let koVfx = null;
+function destroyKoVfx() {
+  if (koVfx) {
+    koVfx.destroy();
+    koVfx = null;
+  }
+}
+
 function stopPoll() {
+  destroyKoVfx();
   if (st.pollTimer) {
     clearInterval(st.pollTimer);
     st.pollTimer = null;
@@ -331,7 +341,7 @@ function renderDuelStage() {
 
       <div class="ko-stage">
         <div class="ko-fighter left">
-          <div class="face-xl">${portrait(me.classId, me.hp > 0 ? 'proud' : 'worry', { gender: E.heroGender(s) })}</div>
+          <div class="ko-fighter-3d">${hero3D(me.classId, { gender: E.heroGender(s), skinColor: skinColor(), weapon: E.equippedWeapon(s) })}</div>
           <b>${esc(me.nickname)}</b>
           <div class="ko-hp"><i style="width:${me.hp}%"></i><span>HP ${me.hp}/100</span></div>
           <span class="tag accent">连击 ${me.combo} · 得分 ${me.score}</span>
@@ -341,12 +351,13 @@ function renderDuelStage() {
           ${st.lastFx ? `<div class="ko-fx-pop">${esc(st.lastFx)}</div>` : ''}
         </div>
         <div class="ko-fighter right">
-          <div class="face-xl">${foe ? portrait(foe.classId, foe.hp > 0 ? 'happy' : 'worry') : portrait('star', 'think')}</div>
+          <div class="ko-fighter-3d">${foe ? hero3D(foe.classId, { gender: foe.isBot ? 'boy' : 'girl' }) : portrait('star', 'think')}</div>
           <b>${esc(foe ? foe.nickname : '等待对手…')}</b>
           <div class="ko-hp foe"><i style="width:${foe ? foe.hp : 100}%"></i><span>HP ${foe ? foe.hp : 100}/100</span></div>
           <span class="tag">${foe ? `连击 ${foe.combo} · 得分 ${foe.score}` : '可邀请好友加入'}</span>
         </div>
       </div>
+      <canvas class="vfx-canvas" id="koVfxCanvas" aria-hidden="true"></canvas>
 
       ${waitCard}
       ${qHtml}
@@ -518,6 +529,20 @@ function render() {
       },
       quickMatch: () => startMatch({}),
     });
+    destroyKoVfx();
+    const kCanvas = document.getElementById('koVfxCanvas');
+    if (kCanvas) {
+      const wp = E.equippedWeapon(ctx.save);
+      const col = (wp && wp.fxColor) || '#ffd43b';
+      koVfx = createVfxStage(kCanvas, { themeColor: col, ambientCount: 22 });
+      if (st.lastFx && st.lastFx.includes('暴击')) {
+        const r = kCanvas.getBoundingClientRect();
+        setTimeout(() => koVfx && koVfx.slash(r.width * 0.72, r.height * 0.44, { col, crit: true }), 60);
+      } else if (st.lastFx && st.lastFx.includes('受击')) {
+        const r = kCanvas.getBoundingClientRect();
+        setTimeout(() => koVfx && koVfx.enemyHit(r.width * 0.28, r.height * 0.44), 60);
+      }
+    }
     return;
   }
 
