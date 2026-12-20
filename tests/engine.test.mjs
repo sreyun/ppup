@@ -86,7 +86,7 @@ test('取题:手写题打乱选项后答案仍正确,错因下标同步', () => 
   const s = fresh();
   for (let i = 0; i < 50; i++) {
     const q = E.pickQuestion(s, 'g2.chn.pinyin', 1, new Set(), makeRng(i + 1), T0);
-    assert.ok(E.checkAnswer(q, q.answer));
+    assert.ok(E.checkAnswer(q, q.type === 'multi' ? q.answers : q.answer));
     if (q.id === 'g2c01') {
       assert.equal(q.options[q.answer], '海');
       const iMei = q.options.indexOf('每');

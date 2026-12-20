@@ -8,8 +8,9 @@ import * as THREE from '../vendor/three.module.js';
 function createRenderer(canvas) {
   try {
     const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    renderer.shadowMap.enabled = true;
+    const mobile = typeof window !== 'undefined' && window.innerWidth < 768;
+    renderer.setPixelRatio(Math.min(mobile ? 1.5 : 2, window.devicePixelRatio || 1));
+    renderer.shadowMap.enabled = !mobile;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
@@ -18,6 +19,91 @@ function createRenderer(canvas) {
   } catch (_) {
     return null;
   }
+}
+
+function disposeObject3D(root) {
+  if (!root) return;
+  root.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m.map && !m.map.userData?.shared) m.map.dispose();
+        m.dispose();
+      }
+    }
+  });
+}
+
+// 拟真真人英雄与写实奇幻动物/怪兽贴图源(全量 5 大职业 × 男女 + 5 大区域写实生物)
+const HERO_TEX_MAP = {
+  'sword:girl': 'src/assets/char-sword.jpg',
+  'sword:boy': 'src/assets/hero-sword.jpg',
+  'shield:girl': 'src/assets/char-shield-girl.jpg',
+  'shield:boy': 'src/assets/hero-shield.jpg',
+  'medic:girl': 'src/assets/hero-medic.jpg',
+  'medic:boy': 'src/assets/char-medic-boy.jpg',
+  'mage:girl': 'src/assets/char-mage.jpg',
+  'mage:boy': 'src/assets/char-sword-boy.jpg',
+  'bard:girl': 'src/assets/char-bard.jpg',
+  'bard:boy': 'src/assets/char-bard-boy.jpg',
+};
+const MOB_TEX_MAP = {
+  math: { src: 'src/assets/mob-math.jpg', tint: '' },
+  chn: { src: 'src/assets/mob-chn.jpg', tint: '' },
+  eng: { src: 'src/assets/mob-eng.jpg', tint: '' },
+  poem: { src: 'src/assets/mob-chn.jpg', tint: 'rgba(167,139,250,0.22)' },
+  ext: { src: 'src/assets/mob-math.jpg', tint: 'rgba(192,132,252,0.24)' },
+  review: { src: 'src/assets/mob-eng.jpg', tint: 'rgba(251,191,36,0.22)' },
+};
+
+const texCache = new Map();
+function getFeatheredTexture(src, { tint = '', flipX = false } = {}) {
+  const key = `${src}|${tint}|${flipX ? 1 : 0}`;
+  if (texCache.has(key)) return texCache.get(key);
+  const cv = document.createElement('canvas');
+  cv.width = 512;
+  cv.height = 512;
+  const c2 = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { shared: true };
+  texCache.set(key, tex);
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    c2.clearRect(0, 0, 512, 512);
+    c2.save();
+    if (flipX) {
+      c2.translate(512, 0);
+      c2.scale(-1, 1);
+    }
+    // 居中裁切绘入 512x512
+    const s = Math.min(img.width, img.height);
+    const sx = (img.width - s) / 2;
+    const sy = Math.max(0, (img.height - s) * 0.25);
+    c2.drawImage(img, sx, sy, s, s, 0, 0, 512, 512);
+    if (tint) {
+      c2.globalCompositeOperation = 'source-atop';
+      c2.fillStyle = tint;
+      c2.fillRect(0, 0, 512, 512);
+    }
+    c2.restore();
+    // 电影级径向羽化遮罩:消除方形边界,让拟真真人/写实动物自然融入 3D 舞台
+    c2.globalCompositeOperation = 'destination-in';
+    const grad = c2.createRadialGradient(256, 246, 130, 256, 256, 248);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.68, 'rgba(255,255,255,0.96)');
+    grad.addColorStop(0.86, 'rgba(255,255,255,0.42)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    c2.fillStyle = grad;
+    c2.fillRect(0, 0, 512, 512);
+    c2.globalCompositeOperation = 'source-over';
+    tex.needsUpdate = true;
+  };
+  img.src = src;
+  return tex;
 }
 
 function hexColor(v, fallback = 0x3b5bdb) {
@@ -131,311 +217,264 @@ function buildWeapon3D(weapon, classId) {
   return g;
 }
 
-// ---------------- 真·3D 可动关节英雄角色(实时换性别/职业/皮肤材质/手持武器) ----------------
+// ---------------- 10 套皮肤专属 3D 立体可穿戴特效(翅膀/银河星环/弯月/烈焰皇冠/樱花/齿轮等) ----------------
+function buildSkinAura3D(skin, defaultAccent) {
+  const g = new THREE.Group();
+  const spin = [];
+  const flap = [];
+  const skinId = skin ? skin.id : '';
+  const col = hexColor(skin ? skin.color : '#3b5bdb');
+  const acc = hexColor(skin ? skin.accent : defaultAccent || '#ffd43b');
+
+  const matGlow = new THREE.MeshStandardMaterial({
+    color: acc,
+    emissive: acc,
+    emissiveIntensity: 0.75,
+    metalness: 0.65,
+    roughness: 0.22,
+  });
+  const matCol = new THREE.MeshStandardMaterial({
+    color: col,
+    emissive: col,
+    emissiveIntensity: 0.45,
+    metalness: 0.55,
+    roughness: 0.28,
+  });
+
+  if (skinId === 's_gold') {
+    // 晨曦金甲: 双侧 3D 金色羽翼 + 圣光光环
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Group();
+      wing.position.set(side * 0.42, 1.38, -0.18);
+      for (let i = 0; i < 4; i++) {
+        const feather = new THREE.Mesh(new THREE.BoxGeometry(0.52 - i * 0.06, 0.11, 0.03), matGlow);
+        feather.position.set(side * (0.28 + i * 0.08), 0.16 - i * 0.15, -i * 0.02);
+        feather.rotation.z = side * (0.35 - i * 0.18);
+        wing.add(feather);
+      }
+      g.add(wing);
+      flap.push({ obj: wing, side });
+    }
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.024, 8, 28), matGlow);
+    halo.rotation.x = Math.PI / 2.2;
+    halo.position.set(0, 2.15, -0.05);
+    g.add(halo);
+    spin.push(halo);
+  } else if (skinId === 's_galaxy') {
+    // 璀璨星河礼装: 双倾角公转银河光环 + 悬浮星晶
+    const r1 = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.024, 8, 40), matGlow);
+    r1.position.set(0, 1.15, -0.06);
+    r1.rotation.set(1.15, 0.35, 0);
+    const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.018, 8, 36), matCol);
+    r2.position.set(0, 1.15, -0.06);
+    r2.rotation.set(-0.95, 0.55, 0);
+    g.add(r1, r2);
+    spin.push(r1, r2);
+    for (let i = 0; i < 6; i++) {
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), matGlow);
+      const a = (i / 6) * Math.PI * 2;
+      star.position.set(Math.cos(a) * 1.05, 1.15 + Math.sin(a) * 0.42, Math.sin(a) * 0.35);
+      g.add(star);
+    }
+  } else if (skinId === 's_moonlight') {
+    // 广寒月华袍: 发光弯月光轮 + 悬浮玉珠
+    const moon = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.045, 10, 32, Math.PI * 1.25), matGlow);
+    moon.position.set(0, 1.35, -0.2);
+    moon.rotation.z = 0.65;
+    g.add(moon);
+    spin.push(moon);
+  } else if (skinId === 's_crimson') {
+    // 烈焰少年甲: 烈焰皇冠 + 炽热火环
+    const crown = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.032, 8, 6), matGlow);
+    crown.rotation.x = Math.PI / 2;
+    crown.position.set(0, 2.08, 0);
+    const fireRing = new THREE.Mesh(new THREE.TorusGeometry(0.96, 0.025, 8, 32), matCol);
+    fireRing.rotation.x = Math.PI / 2;
+    fireRing.position.y = 0.25;
+    g.add(crown, fireRing);
+    spin.push(crown, fireRing);
+  } else if (skinId === 's_steampunk') {
+    // 齿轮学徒袍: 背后双 3D 旋转黄铜齿轮
+    for (const [x, y, rad] of [[-0.55, 1.55, 0.34], [0.58, 1.25, 0.26]]) {
+      const gear = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.04, 6, 12), matGlow);
+      gear.position.set(x, y, -0.22);
+      g.add(gear);
+      spin.push(gear);
+    }
+  } else if (skinId) {
+    // 桃夭/海蓝/森林/彩虹/紫藤等皮肤: 对应主题色双层悬浮星环 + 4 颗绕行元素晶石
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.022, 8, 36), matGlow);
+    ring.rotation.x = Math.PI / 2.2;
+    ring.position.set(0, 0.45, 0);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.016, 8, 32), matCol);
+    halo.position.set(0, 1.28, -0.2);
+    g.add(ring, halo);
+    spin.push(ring, halo);
+  }
+
+  g.userData = { spin, flap };
+  return g;
+}
+
+// ---------------- 拟真真人英雄 + 实时 3D 手持武器 + 10 套皮肤 3D 特效 ----------------
 function buildHero3D({ classId = 'sword', gender = 'girl', skin = null, weapon = null } = {}) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
   const defaultColors = {
-    sword: { armor: 0xb92b2b, accent: 0xffd43b, hair: 0x3b1d1d },
-    shield: { armor: 0x2f6fd1, accent: 0xcfd8e4, hair: 0x2b211a },
-    medic: { armor: 0x2f9e6e, accent: 0x8ce99a, hair: 0x3b2820 },
-    mage: { armor: 0x4f46e5, accent: 0xfde047, hair: 0x1e1b4b },
-    bard: { armor: 0x0f766e, accent: 0xf9a8d4, hair: 0x2b1d18 },
-  }[classId] || { armor: 0x3b5bdb, accent: 0xffd43b, hair: 0x2c221e };
+    sword: { armor: 0xb92b2b, accent: 0xffd43b },
+    shield: { armor: 0x2f6fd1, accent: 0xcfd8e4 },
+    medic: { armor: 0x2f9e6e, accent: 0x8ce99a },
+    mage: { armor: 0x4f46e5, accent: 0xfde047 },
+    bard: { armor: 0x0f766e, accent: 0xf9a8d4 },
+  }[classId] || { armor: 0x3b5bdb, accent: 0xffd43b };
 
-  const armorCol = hexColor(skin ? skin.color : defaultColors.armor);
-  const accentCol = hexColor(skin ? skin.accent : defaultColors.accent);
-  const isMetallicSkin = skin && (skin.id === 's_gold' || skin.id === 's_crimson' || skin.id === 's_galaxy');
-  const isGlowingSkin = skin && (skin.id === 's_galaxy' || skin.id === 's_moonlight' || skin.id === 's_violet');
+  const gKey = `${classId}:${gender === 'boy' ? 'boy' : 'girl'}`;
+  const src = HERO_TEX_MAP[gKey] || HERO_TEX_MAP['sword:girl'];
+  const skinTint = skin && skin.color ? `${skin.color}22` : '';
+  const tex = getFeatheredTexture(src, { tint: skinTint });
 
-  const isGirl = gender === 'girl';
-  const matSkin = new THREE.MeshStandardMaterial({ color: isGirl ? 0xfce0c8 : 0xf4caa6, roughness: 0.52, metalness: 0.02 });
-  const matHair = new THREE.MeshStandardMaterial({ color: isGirl ? 0x5c2d24 : defaultColors.hair, roughness: 0.55, metalness: 0.08 });
-  const matArmor = new THREE.MeshStandardMaterial({
-    color: armorCol,
-    metalness: isMetallicSkin ? 0.78 : 0.32,
-    roughness: isMetallicSkin ? 0.22 : 0.42,
-    emissive: isGlowingSkin ? armorCol : new THREE.Color(0x000000),
-    emissiveIntensity: isGlowingSkin ? 0.28 : 0,
-  });
-  const matAccent = new THREE.MeshStandardMaterial({
-    color: accentCol,
-    metalness: 0.72,
-    roughness: 0.22,
-    emissive: accentCol,
-    emissiveIntensity: isGlowingSkin ? 0.45 : 0.12,
-  });
-  const matCape = new THREE.MeshStandardMaterial({
-    color: armorCol.clone().multiplyScalar(0.82),
-    roughness: 0.55,
+  // 高清羽化拟真真人角色活体主面(无硬边框,自然融入 3D 灯光与舞台)
+  const charMat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    alphaTest: 0.02,
     side: THREE.DoubleSide,
-    emissive: isGlowingSkin ? accentCol : new THREE.Color(0x000000),
-    emissiveIntensity: isGlowingSkin ? 0.22 : 0,
   });
-  const matBoot = new THREE.MeshStandardMaterial({ color: 0x272a3a, roughness: 0.5, metalness: 0.25 });
+  const charPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 1.95), charMat);
+  charPlane.position.set(0, 1.08, 0);
+  body.add(charPlane);
 
-  // 双腿与战靴
-  const legGeo = new THREE.CapsuleGeometry(0.11, 0.36, 8, 12);
-  const leftLeg = new THREE.Mesh(legGeo, matBoot);
-  leftLeg.position.set(-0.16, 0.36, 0);
-  const rightLeg = new THREE.Mesh(legGeo, matBoot);
-  rightLeg.position.set(0.16, 0.36, 0);
-  body.add(leftLeg, rightLeg);
+  // 背后柔和立体辉光板(随皮肤主色实时变色,增强真人角色与背景的景深分离)
+  const auraCol = hexColor(skin ? skin.color : defaultColors.armor);
+  const backGlow = new THREE.Mesh(
+    new THREE.RingGeometry(0.55, 0.98, 36),
+    new THREE.MeshBasicMaterial({ color: auraCol, transparent: true, opacity: skin ? 0.34 : 0.18, side: THREE.DoubleSide }),
+  );
+  backGlow.position.set(0, 1.12, -0.14);
+  body.add(backGlow);
 
-  // 躯干与胸甲(女生: 收腰战裙 + 金边百褶裙摆; 男生: 宽肩倒三角骑士胸甲 + 战甲护腿)
-  if (isGirl) {
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.21, 0.44, 16), matArmor);
-    torso.position.y = 1.04;
-    body.add(torso);
-    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.48, 22, 1, true), matArmor);
-    skirt.position.y = 0.62;
-    body.add(skirt);
-    const skirtHem = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.026, 8, 28), matAccent);
-    skirtHem.rotation.x = Math.PI / 2;
-    skirtHem.position.y = 0.39;
-    body.add(skirtHem);
-    const bow = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), matAccent);
-    bow.scale.set(1.6, 0.8, 0.5);
-    bow.position.set(0, 0.82, 0.24);
-    body.add(bow);
-  } else {
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.24, 0.68, 16), matArmor);
-    torso.position.y = 0.92;
-    body.add(torso);
-  }
+  // 10 套皮肤专属 3D 配饰(翅膀/星环/弯月/皇冠/齿轮等)
+  const skinAura = buildSkinAura3D(skin, defaultColors.accent);
+  body.add(skinAura);
 
-  // 胸口星光徽章与腰带
-  const belt = new THREE.Mesh(new THREE.TorusGeometry(isGirl ? 0.23 : 0.28, 0.045, 8, 20), matAccent);
-  belt.rotation.x = Math.PI / 2;
-  belt.position.y = isGirl ? 0.81 : 0.68;
-  body.add(belt);
-  const emblem = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), matAccent);
-  emblem.position.set(0, 1.05, isGirl ? 0.24 : 0.28);
-  body.add(emblem);
-
-  // 双肩护甲(男生宽厚肩甲,女生精致圆润肩饰)
-  const pauldronGeo = new THREE.SphereGeometry(isGirl ? 0.13 : 0.175, 14, 12);
-  const pL = new THREE.Mesh(pauldronGeo, matAccent);
-  pL.position.set(isGirl ? -0.31 : -0.38, 1.18, 0);
-  const pR = new THREE.Mesh(pauldronGeo, matAccent);
-  pR.position.set(isGirl ? 0.31 : 0.38, 1.18, 0);
-  body.add(pL, pR);
-
-  // 飘动 3D 披风
-  const capePivot = new THREE.Group();
-  capePivot.position.set(0, 1.22, -0.22);
-  const cape = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.96, 4, 6), matCape);
-  cape.position.set(0, -0.46, -0.06);
-  cape.rotation.x = 0.16;
-  capePivot.add(cape);
-  body.add(capePivot);
-
-  // 头部与五官
-  const headGroup = new THREE.Group();
-  headGroup.position.y = 1.56;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.31, 22, 20), matSkin);
-  headGroup.add(head);
-
-  // 灵动双眼 + 高光
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x1a1423, roughness: 0.12, metalness: 0.2 });
-  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  for (const sx of [-0.11, 0.11]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.046, 12, 12), eyeMat);
-    eye.position.set(sx, 0.02, 0.275);
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), glintMat);
-    glint.position.set(sx - 0.015, 0.04, 0.315);
-    headGroup.add(eye, glint);
-  }
-  // 微笑与腮红
-  const blushMat = new THREE.MeshBasicMaterial({ color: 0xff8fa3, transparent: true, opacity: 0.45 });
-  for (const sx of [-0.18, 0.18]) {
-    const b = new THREE.Mesh(new THREE.CircleGeometry(0.042, 12), blushMat);
-    b.position.set(sx, -0.04, 0.285);
-    b.rotation.y = sx > 0 ? 0.3 : -0.3;
-    headGroup.add(b);
-  }
-
-  // 男女差异化 3D 发型与头饰
-  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.335, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.62), matHair);
-  hairCap.position.y = 0.03;
-  headGroup.add(hairCap);
-  if (isGirl) {
-    // 元气女生: 正面清晰可见的灵动双马尾 + 垂肩鬓发 + 闪耀星星发卡
-    for (const sx of [-1, 1]) {
-      const twin = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.62, 12), matHair);
-      twin.position.set(sx * 0.36, -0.06, -0.08);
-      twin.rotation.z = sx * 0.34;
-      twin.rotation.x = 0.16;
-      headGroup.add(twin);
-      const ribbon = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.026, 8, 16), matAccent);
-      ribbon.position.set(sx * 0.29, 0.17, -0.04);
-      ribbon.rotation.y = sx * 0.5;
-      headGroup.add(ribbon);
-      const lock = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.24, 6, 8), matHair);
-      lock.position.set(sx * 0.24, -0.08, 0.15);
-      headGroup.add(lock);
-    }
-    const bangs = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 10, 0, Math.PI, 0, Math.PI * 0.45), matHair);
-    bangs.position.set(0, 0.12, 0.12);
-    headGroup.add(bangs);
-    const starClip = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), matAccent);
-    starClip.position.set(0.2, 0.18, 0.24);
-    headGroup.add(starClip);
-  } else {
-    // 阳光男生: 立体短碎发刘海 + 英雄金属额带
-    for (let i = -2; i <= 2; i++) {
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.2, 8), matHair);
-      spike.position.set(i * 0.085, 0.23, 0.22 - Math.abs(i) * 0.04);
-      spike.rotation.x = 0.55;
-      headGroup.add(spike);
-    }
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.032, 8, 24), matAccent);
-    band.rotation.x = Math.PI / 2;
-    band.position.y = 0.14;
-    headGroup.add(band);
-  }
-  if (classId === 'mage') {
-    const hat = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.46, 16), matArmor);
-    hat.position.set(0, 0.45, -0.04);
-    hat.rotation.x = -0.15;
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.035, 20), matAccent);
-    brim.position.set(0, 0.24, -0.02);
-    headGroup.add(hat, brim);
-  }
-  body.add(headGroup);
-
-  // 左臂(盾卫骑士持 3D 盾牌)
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.38, 1.12, 0);
-  const lMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.34, 8, 10), matArmor);
-  lMesh.position.y = -0.2;
-  leftArm.add(lMesh);
-  if (classId === 'shield') {
-    const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 18), matArmor);
-    sh.rotation.z = Math.PI / 2;
-    sh.position.set(-0.14, -0.22, 0.18);
-    const shRim = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.03, 8, 22), matAccent);
-    shRim.rotation.y = Math.PI / 2;
-    shRim.position.set(-0.14, -0.22, 0.18);
-    leftArm.add(sh, shRim);
-  }
-  body.add(leftArm);
-
-  // 右臂(真实手握当前 3D 武器!)
+  // 右侧真实 3D 手持/御空武器槽(切换任意武器立即换 3D 模型并可挥斩!)
   const rightArm = new THREE.Group();
-  rightArm.position.set(0.38, 1.12, 0);
-  const rMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.34, 8, 10), matArmor);
-  rMesh.position.y = -0.2;
-  rightArm.add(rMesh);
-
-  const handSlot = new THREE.Group();
-  handSlot.position.set(0.04, -0.38, 0.14);
-  handSlot.rotation.x = 0.55;
+  rightArm.position.set(0.76, 1.05, 0.24);
   const wp3d = buildWeapon3D(weapon, classId);
-  handSlot.add(wp3d);
-  rightArm.add(handSlot);
+  wp3d.position.set(0, -0.35, 0);
+  wp3d.rotation.z = -0.28;
+  wp3d.rotation.x = 0.18;
+  rightArm.add(wp3d);
   body.add(rightArm);
 
-  // 传说/史诗皮肤专属环绕星环
-  let skinRing = null;
-  if (isGlowingSkin || isMetallicSkin) {
-    skinRing = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.022, 8, 36), matAccent);
-    skinRing.rotation.x = Math.PI / 2;
-    skinRing.position.y = 0.12;
-    root.add(skinRing);
+  // 盾卫骑士左侧专属 3D 守护光盾
+  const capePivot = new THREE.Group();
+  if (classId === 'shield') {
+    const sh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.36, 0.36, 0.05, 20),
+      new THREE.MeshStandardMaterial({ color: auraCol, metalness: 0.65, roughness: 0.25 }),
+    );
+    sh.rotation.x = Math.PI / 2;
+    sh.position.set(-0.76, 0.96, 0.2);
+    const shRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.36, 0.03, 8, 24),
+      new THREE.MeshStandardMaterial({ color: hexColor(skin ? skin.accent : defaultColors.accent), emissive: hexColor(skin ? skin.accent : defaultColors.accent), emissiveIntensity: 0.5, metalness: 0.8 }),
+    );
+    shRim.position.set(-0.76, 0.96, 0.22);
+    capePivot.add(sh, shRim);
   }
+  body.add(capePivot);
 
-  root.traverse((o) => {
-    if (o.isMesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-    }
-  });
+  // 脚下 3D 符文光环
+  const skinRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.78, 0.022, 8, 36),
+    new THREE.MeshStandardMaterial({
+      color: hexColor(skin ? skin.accent : defaultColors.accent),
+      emissive: hexColor(skin ? skin.accent : defaultColors.accent),
+      emissiveIntensity: 0.75,
+      metalness: 0.7,
+    }),
+  );
+  skinRing.rotation.x = Math.PI / 2;
+  skinRing.position.y = 0.06;
+  root.add(skinRing);
 
-  root.userData = { body, headGroup, rightArm, leftArm, capePivot, wp3d, skinRing, fxColor: wp3d.userData.fxColor };
+  root.userData = { body, rightArm, capePivot, wp3d, skinRing, skinAura, charMat, fxColor: wp3d.userData.fxColor };
   return root;
 }
 
-// ---------------- 5 大区域专属 3D 奇幻守卫/Boss ----------------
+// ---------------- 5 大区域写实奇幻动物/怪兽 3D 活体模型 + Boss 皇冠与阶段星环 ----------------
 function buildMonster3D({ regionId = 'math', boss = false } = {}) {
   const root = new THREE.Group();
   const spinParts = [];
-  const scale = boss ? 1.28 : 1.0;
+  const scale = boss ? 1.24 : 1.02;
 
   const palettes = {
-    math: { main: 0xd97706, glow: 0xfbbf24, eye: 0xfff3bf },
-    chn: { main: 0x10b981, glow: 0x6ee7b7, eye: 0xfef08a },
-    eng: { main: 0x0284c7, glow: 0x38bdf8, eye: 0xfde047 },
-    poem: { main: 0x8b5cf6, glow: 0xf9a8d4, eye: 0xfff8dc },
-    ext: { main: 0x9333ea, glow: 0xe879f9, eye: 0x38bdf8 },
+    math: { main: 0xd97706, glow: 0xfbbf24 },
+    chn: { main: 0x10b981, glow: 0x6ee7b7 },
+    eng: { main: 0x0284c7, glow: 0x38bdf8 },
+    poem: { main: 0x8b5cf6, glow: 0xf9a8d4 },
+    ext: { main: 0x9333ea, glow: 0xe879f9 },
   };
   const pal = palettes[regionId] || palettes.math;
-  const matBody = new THREE.MeshStandardMaterial({ color: pal.main, metalness: 0.45, roughness: 0.3 });
-  const matGlow = new THREE.MeshStandardMaterial({ color: pal.glow, emissive: pal.glow, emissiveIntensity: 0.85, roughness: 0.2 });
-  const matEye = new THREE.MeshBasicMaterial({ color: pal.eye });
+  const pick = MOB_TEX_MAP[regionId] || MOB_TEX_MAP.math;
+  const tex = getFeatheredTexture(pick.src, { tint: pick.tint });
 
-  // 主体造型
-  const coreGeo = regionId === 'ext' ? new THREE.OctahedronGeometry(0.56, 1) : regionId === 'eng' ? new THREE.DodecahedronGeometry(0.55, 0) : new THREE.SphereGeometry(0.54, 22, 18);
-  const core = new THREE.Mesh(coreGeo, matBody);
-  core.position.y = 1.05;
-  root.add(core);
+  // 写实动物/奇幻怪兽活体平面
+  const matBody = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    alphaTest: 0.02,
+    side: THREE.DoubleSide,
+    color: new THREE.Color(0xffffff),
+  });
+  const mobPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 2.15), matBody);
+  mobPlane.position.set(0, 1.15, 0);
+  root.add(mobPlane);
 
-  // 发光双眸
-  for (const sx of [-0.18, 0.18]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 12), matEye);
-    eye.position.set(sx, 1.14, 0.46);
-    root.add(eye);
-  }
-
-  // 区域特色 3D 机关/环绕部件
-  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.045, 10, 28), matGlow);
-  ring1.position.y = 1.05;
-  ring1.rotation.x = 0.7;
+  // 背后元素能量环(3D 立体旋转,区分普通怪与区域属性)
+  const matGlow = new THREE.MeshStandardMaterial({ color: pal.glow, emissive: pal.glow, emissiveIntensity: 0.85, roughness: 0.25 });
+  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.026, 8, 36), matGlow);
+  ring1.position.set(0, 1.15, -0.18);
+  ring1.rotation.x = 0.35;
   root.add(ring1);
   spinParts.push(ring1);
 
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.032, 8, 28), matBody);
-  ring2.position.y = 1.05;
-  ring2.rotation.y = 0.8;
-  root.add(ring2);
-  spinParts.push(ring2);
-
-  // 悬浮双翼/双爪
-  for (const side of [-1, 1]) {
-    const wing = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.62, 6), matGlow);
-    wing.position.set(side * 0.78, 1.15, -0.05);
-    wing.rotation.z = side * -1.1;
-    root.add(wing);
-  }
-
   if (boss) {
-    const crown = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.055, 8, 6), new THREE.MeshStandardMaterial({ color: 0xffd43b, emissive: 0xf59f00, emissiveIntensity: 0.6, metalness: 0.85, roughness: 0.2 }));
+    const ring2 = new THREE.Mesh(
+      new THREE.TorusGeometry(1.16, 0.022, 8, 36),
+      new THREE.MeshStandardMaterial({ color: pal.main, emissive: pal.main, emissiveIntensity: 0.65 }),
+    );
+    ring2.position.set(0, 1.15, -0.22);
+    ring2.rotation.y = 0.6;
+    root.add(ring2);
+    spinParts.push(ring2);
+
+    const crown = new THREE.Mesh(
+      new THREE.TorusGeometry(0.38, 0.055, 8, 6),
+      new THREE.MeshStandardMaterial({ color: 0xffd43b, emissive: 0xf59f00, emissiveIntensity: 0.75, metalness: 0.85, roughness: 0.2 }),
+    );
     crown.rotation.x = Math.PI / 2;
-    crown.position.y = 1.72;
+    crown.position.set(0, 2.22, 0.05);
     root.add(crown);
     spinParts.push(crown);
   }
 
   root.scale.setScalar(scale);
-  root.traverse((o) => {
-    if (o.isMesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-    }
-  });
-  root.userData = { core, spinParts, matBody };
+  root.userData = { core: mobPlane, spinParts, matBody, baseScale: scale };
   return root;
 }
 
-// ---------------- 3D 爆发火花粒子系统 ----------------
+// ---------------- 3D 爆发火花粒子系统(完整释放材质与几何体,零显存泄漏) ----------------
 function createSparkPool(scene) {
   const active = [];
   const geo = new THREE.OctahedronGeometry(0.06, 0);
   return {
     burst(pos, color, count = 28) {
       const mat = new THREE.MeshBasicMaterial({ color: hexColor(color, 0xffd43b) });
+      const group = { mat, left: count };
       for (let i = 0; i < count; i++) {
         const m = new THREE.Mesh(geo, mat);
         m.position.copy(pos);
@@ -445,6 +484,7 @@ function createSparkPool(scene) {
         scene.add(m);
         active.push({
           m,
+          group,
           vx: Math.cos(a) * Math.cos(elev) * spd,
           vy: Math.sin(elev) * spd + 1.5,
           vz: Math.sin(a) * Math.cos(elev) * spd,
@@ -459,6 +499,8 @@ function createSparkPool(scene) {
         p.life += dt;
         if (p.life >= p.maxLife) {
           scene.remove(p.m);
+          p.group.left -= 1;
+          if (p.group.left <= 0) p.group.mat.dispose();
           active.splice(i, 1);
           continue;
         }
@@ -472,31 +514,39 @@ function createSparkPool(scene) {
         p.m.scale.setScalar(Math.max(0.01, s));
       }
     },
+    dispose() {
+      const mats = new Set();
+      for (const p of active) {
+        scene.remove(p.m);
+        mats.add(p.group.mat);
+      }
+      active.length = 0;
+      for (const m of mats) m.dispose();
+      geo.dispose();
+    },
   };
 }
 
-// ================ 导出 1: 商城 360° 可旋转 3D 英雄换装与演武台 ================
+// ================ 导出 1: 商城 360° 可旋转 3D 拟真英雄换装与演武台 ================
 export function mountShopHero3D(canvas, { classId, gender, skin, weapon, playSlash = false } = {}) {
   const renderer = createRenderer(canvas);
-  if (!renderer) return { active: false, destroy() {}, rotateStep() {}, slash() {} };
+  if (!renderer) return { active: false, destroy() {}, rotateStep() {}, slash() {}, updateHero() {} };
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 50);
-  camera.position.set(0, 1.45, 4.15);
-  camera.lookAt(0, 1.02, 0);
+  camera.position.set(0, 1.45, 4.35);
+  camera.lookAt(0, 1.05, 0);
 
-  // 电影三点布光
-  scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, 1.1));
+  scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, 1.15));
   const keyLight = new THREE.DirectionalLight(0xfff4d6, 2.2);
   keyLight.position.set(3.2, 5.4, 3.8);
-  keyLight.castShadow = true;
+  keyLight.castShadow = renderer.shadowMap.enabled;
   scene.add(keyLight);
-  const rimCol = hexColor((weapon && weapon.fxColor) || (skin && skin.color) || '#ffd43b');
+  let rimCol = hexColor((weapon && weapon.fxColor) || (skin && skin.color) || '#ffd43b');
   const rimLight = new THREE.PointLight(rimCol, 2.8, 9);
   rimLight.position.set(-2.2, 2.4, -1.8);
   scene.add(rimLight);
 
-  // 3D 发光大理石星阵底座
   const dais = new THREE.Mesh(
     new THREE.CylinderGeometry(1.18, 1.32, 0.16, 36),
     new THREE.MeshStandardMaterial({ color: 0x1e264a, metalness: 0.55, roughness: 0.28 }),
@@ -504,27 +554,26 @@ export function mountShopHero3D(canvas, { classId, gender, skin, weapon, playSla
   dais.position.y = -0.08;
   dais.receiveShadow = true;
   scene.add(dais);
-  const daisRing = new THREE.Mesh(
-    new THREE.TorusGeometry(1.22, 0.032, 10, 48),
-    new THREE.MeshStandardMaterial({ color: rimCol, emissive: rimCol, emissiveIntensity: 1.0 }),
-  );
+  const daisRingMat = new THREE.MeshStandardMaterial({ color: rimCol, emissive: rimCol, emissiveIntensity: 1.0 });
+  const daisRing = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.032, 10, 48), daisRingMat);
   daisRing.rotation.x = Math.PI / 2;
   daisRing.position.y = 0.01;
   scene.add(daisRing);
 
-  const hero = buildHero3D({ classId, gender, skin, weapon });
+  let hero = buildHero3D({ classId, gender, skin, weapon });
   scene.add(hero);
 
   const sparks = createSparkPool(scene);
   let slashAnim = playSlash ? 1.0 : 0;
   if (playSlash) sparks.burst(new THREE.Vector3(0.6, 1.25, 0.6), rimCol, 34);
 
-  // 鼠标/触控 360° 拖拽旋转
-  let targetRotY = -0.25;
+  let targetRotY = 0;
+  let userRotated = false;
   let dragging = false;
   let prevX = 0;
   const onDown = (e) => {
     dragging = true;
+    userRotated = true;
     prevX = e.clientX;
   };
   const onMove = (e) => {
@@ -546,6 +595,7 @@ export function mountShopHero3D(canvas, { classId, gender, skin, weapon, playSla
     const h = Math.max(1, r.height);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    camera.position.z = w / h < 1 ? 4.35 / Math.max(0.65, w / h) : 4.35;
     camera.updateProjectionMatrix();
   }
   resize();
@@ -562,22 +612,27 @@ export function mountShopHero3D(canvas, { classId, gender, skin, weapon, playSla
     last = now;
     const t = now * 0.001;
 
-    if (!dragging) targetRotY += dt * 0.35;
-    hero.rotation.y += (targetRotY - hero.rotation.y) * Math.min(1, dt * 8);
-    hero.userData.body.position.y = Math.sin(t * 2.4) * 0.04;
-    hero.userData.capePivot.rotation.x = 0.14 + Math.sin(t * 3.1) * 0.08;
+    const goalRot = userRotated ? targetRotY : Math.sin(t * 0.75) * 0.24;
+    hero.rotation.y += (goalRot - hero.rotation.y) * Math.min(1, dt * 8);
+    hero.userData.body.position.y = Math.sin(t * 2.4) * 0.045;
     daisRing.rotation.z = t * 0.5;
     for (const p of hero.userData.wp3d.userData.spinParts || []) p.rotation.y += dt * 2.2;
     if (hero.userData.skinRing) hero.userData.skinRing.rotation.z = -t * 0.9;
+    if (hero.userData.skinAura) {
+      for (const sObj of hero.userData.skinAura.userData.spin || []) sObj.rotation.z += dt * 1.1;
+      for (const f of hero.userData.skinAura.userData.flap || []) f.obj.rotation.y = f.side * (0.2 + Math.sin(t * 3.4) * 0.26);
+    }
 
     if (slashAnim > 0) {
       slashAnim = Math.max(0, slashAnim - dt * 2.1);
       const swing = Math.sin(slashAnim * Math.PI);
-      hero.userData.rightArm.rotation.x = -swing * 1.45;
-      hero.userData.rightArm.rotation.z = -swing * 0.5;
+      hero.userData.rightArm.rotation.x = -swing * 1.55;
+      hero.userData.rightArm.rotation.z = -swing * 0.55;
+      hero.userData.rightArm.position.z = 0.24 + swing * 0.45;
     } else {
       hero.userData.rightArm.rotation.x = Math.sin(t * 2.0) * 0.08;
       hero.userData.rightArm.rotation.z = 0;
+      hero.userData.rightArm.position.z = 0.24;
     }
 
     sparks.update(dt);
@@ -587,12 +642,15 @@ export function mountShopHero3D(canvas, { classId, gender, skin, weapon, playSla
   raf = requestAnimationFrame(loop);
 
   function destroy() {
+    if (dead) return;
     dead = true;
     if (raf) cancelAnimationFrame(raf);
     if (ro) ro.disconnect();
     canvas.removeEventListener('pointerdown', onDown);
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
+    sparks.dispose();
+    disposeObject3D(scene);
     renderer.dispose();
   }
 
@@ -600,11 +658,29 @@ export function mountShopHero3D(canvas, { classId, gender, skin, weapon, playSla
     active: true,
     destroy,
     rotateStep() {
+      userRotated = true;
       targetRotY += Math.PI * 0.5;
     },
     slash() {
       slashAnim = 1.0;
-      sparks.burst(new THREE.Vector3(0.55, 1.25, 0.55), rimCol, 36);
+      sparks.burst(new THREE.Vector3(0.65, 1.25, 0.55), rimCol, 36);
+    },
+    updateHero(opts = {}) {
+      if (dead) return;
+      if (hero) {
+        scene.remove(hero);
+        disposeObject3D(hero);
+      }
+      rimCol = hexColor((opts.weapon && opts.weapon.fxColor) || (opts.skin && opts.skin.color) || '#ffd43b');
+      rimLight.color.copy(rimCol);
+      daisRingMat.color.copy(rimCol);
+      daisRingMat.emissive.copy(rimCol);
+      hero = buildHero3D(opts);
+      scene.add(hero);
+      if (opts.playSlash) {
+        slashAnim = 1.0;
+        sparks.burst(new THREE.Vector3(0.65, 1.25, 0.55), rimCol, 36);
+      }
     },
   };
 }
@@ -753,19 +829,21 @@ export function mountHome3D(canvas, { ownedIds = [], previewId = null } = {}) {
       g.add(tray, pot, cup);
       g.position.set(0.95, 1.14, -1.05);
     } else if (id === 'h_fish') {
+      const stand = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.85, 0.56), new THREE.MeshStandardMaterial({ color: 0x6b3e1b, roughness: 0.65 }));
+      stand.position.y = 0.425;
       const tank = new THREE.Mesh(
         new THREE.BoxGeometry(0.95, 0.55, 0.48),
-        new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.38, roughness: 0.1, transmission: 0.4 }),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42, roughness: 0.15, metalness: 0.1 }),
       );
-      tank.position.y = 0.28;
-      const fish = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xf97316, emissiveIntensity: 0.5 }));
+      tank.position.y = 1.125;
+      const fish = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xf97316, emissiveIntensity: 0.55 }));
       fish.scale.set(1.5, 0.9, 0.6);
-      fish.position.y = 0.28;
-      g.add(tank, fish);
-      g.position.set(2.35, 0.9, -2.2);
+      fish.position.y = 1.125;
+      g.add(stand, tank, fish);
+      g.position.set(2.35, 0, -2.0);
       anims.push((dt, t) => {
         fish.position.x = Math.sin(t * 1.8) * 0.28;
-        fish.position.y = 0.28 + Math.cos(t * 2.5) * 0.08;
+        fish.position.y = 1.125 + Math.cos(t * 2.5) * 0.08;
       });
     } else if (id === 'h_telescope') {
       const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.07, 1.1, 14), new THREE.MeshStandardMaterial({ color: 0x4f46e5, metalness: 0.75, roughness: 0.2 }));
@@ -834,12 +912,22 @@ export function mountHome3D(canvas, { ownedIds = [], previewId = null } = {}) {
         halo.rotation.z += dt * 1.8;
       });
     }
-    scene.add(g);
+    furnitureGroup.add(g);
   }
 
-  const idsToShow = new Set(ownedSet);
-  if (previewId) idsToShow.add(previewId);
-  for (const id of idsToShow) addFurniture(id, previewId === id && !ownedSet.has(id));
+  const furnitureGroup = new THREE.Group();
+  scene.add(furnitureGroup);
+
+  function rebuildFurniture(nextOwned = [], nextPreview = null) {
+    disposeObject3D(furnitureGroup);
+    furnitureGroup.clear();
+    anims.length = 0;
+    const set = new Set(nextOwned);
+    const idsToShow = new Set(set);
+    if (nextPreview) idsToShow.add(nextPreview);
+    for (const id of idsToShow) addFurniture(id, nextPreview === id);
+  }
+  rebuildFurniture(ownedIds, previewId);
 
   let angleY = 0;
   let dragging = false;
@@ -860,6 +948,7 @@ export function mountHome3D(canvas, { ownedIds = [], previewId = null } = {}) {
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
 
+  let homeRadius = 6.8;
   function resize() {
     if (!canvas.isConnected) return;
     const r = canvas.getBoundingClientRect();
@@ -867,6 +956,7 @@ export function mountHome3D(canvas, { ownedIds = [], previewId = null } = {}) {
     const h = Math.max(1, r.height);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    homeRadius = w / h < 1.1 ? 6.8 / Math.max(0.6, (w / h) * 0.9) : 6.8;
     camera.updateProjectionMatrix();
   }
   resize();
@@ -883,8 +973,8 @@ export function mountHome3D(canvas, { ownedIds = [], previewId = null } = {}) {
     last = now;
     const t = now * 0.001;
 
-    const targetX = Math.sin(angleY) * 6.8;
-    const targetZ = Math.cos(angleY) * 6.8;
+    const targetX = Math.sin(angleY) * homeRadius;
+    const targetZ = Math.cos(angleY) * homeRadius;
     camera.position.x += (targetX - camera.position.x) * Math.min(1, dt * 6);
     camera.position.z += (targetZ - camera.position.z) * Math.min(1, dt * 6);
     camera.lookAt(0, 0.9, -0.8);
@@ -896,35 +986,42 @@ export function mountHome3D(canvas, { ownedIds = [], previewId = null } = {}) {
   raf = requestAnimationFrame(loop);
 
   function destroy() {
+    if (dead) return;
     dead = true;
     if (raf) cancelAnimationFrame(raf);
     if (ro) ro.disconnect();
     canvas.removeEventListener('pointerdown', onDown);
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
+    disposeObject3D(scene);
     renderer.dispose();
   }
 
-  return { active: true, destroy };
+  return {
+    active: true,
+    destroy,
+    updateHome({ ownedIds: nextOwned = [], previewId: nextPreview = null } = {}) {
+      if (!dead) rebuildFurniture(nextOwned, nextPreview);
+    },
+  };
 }
 
-// ================ 导出 3: 全屏 3D 实时战斗舞台 ================
+// ================ 导出 3: 全屏 3D 实时拟真战斗舞台 ================
 export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId, boss } = {}) {
   const renderer = createRenderer(canvas);
-  if (!renderer) return { active: false, attack() {}, enemyAttack() {}, heal() {}, setMonster() {}, destroy() {} };
+  if (!renderer) return { active: false, attack() {}, enemyAttack() {}, heal() {}, defeat() {}, flee() {}, setMonster() {}, destroy() {} };
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 60);
   camera.position.set(0, 2.0, 7.6);
-  camera.lookAt(0, 0.95, 0);
+  camera.lookAt(0, 1.05, 0);
 
   scene.add(new THREE.HemisphereLight(0xfff4d6, 0x1e293b, 1.25));
   const dir = new THREE.DirectionalLight(0xfff8e7, 2.2);
   dir.position.set(3, 7, 5);
-  dir.castShadow = true;
+  dir.castShadow = renderer.shadowMap.enabled;
   scene.add(dir);
 
-  // 隐形阴影接收地面 + 双侧发光 3D 星阵脚盘
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(18, 12), new THREE.ShadowMaterial({ opacity: 0.32 }));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -946,23 +1043,24 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
   foeRing.position.set(2.35, 0.03, 0);
   scene.add(foeRing);
 
-  // 左侧 3D 英雄(面朝右侧怪物)
   const hero = buildHero3D({ classId, gender, skin, weapon });
   hero.position.set(-2.35, 0, 0);
-  hero.rotation.y = Math.PI * 0.42;
+  hero.rotation.y = 0.18;
   scene.add(hero);
 
-  // 右侧 3D 怪物
   let foe = buildMonster3D({ regionId, boss });
   foe.position.set(2.35, 0, 0);
-  foe.rotation.y = -Math.PI * 0.35;
+  foe.rotation.y = -0.18;
   scene.add(foe);
 
   const sparks = createSparkPool(scene);
   let heroAnim = 0;
   let foeHitAnim = 0;
   let foeAtkAnim = 0;
+  let foeExitMode = '';
+  let foeExitProg = 0;
   let camShake = 0;
+  let baseCamZ = 7.6;
 
   function resize() {
     if (!canvas.isConnected) return;
@@ -970,7 +1068,10 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
     const w = Math.max(1, r.width);
     const h = Math.max(1, r.height);
     renderer.setSize(w, h, false);
-    camera.aspect = w / h;
+    const aspect = w / h;
+    camera.aspect = aspect;
+    baseCamZ = aspect < 1.05 ? 7.6 / Math.max(0.54, aspect * 0.95) : 7.6;
+    camera.position.z = baseCamZ;
     camera.updateProjectionMatrix();
   }
   resize();
@@ -990,38 +1091,56 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
     heroRing.rotation.z = t * 0.5;
     foeRing.rotation.z = -t * 0.6;
     hero.userData.body.position.y = Math.sin(t * 2.6) * 0.05;
-    hero.userData.capePivot.rotation.x = 0.16 + Math.sin(t * 3.3) * 0.09;
     for (const p of hero.userData.wp3d.userData.spinParts || []) p.rotation.y += dt * 2.4;
+    if (hero.userData.skinAura) {
+      for (const sObj of hero.userData.skinAura.userData.spin || []) sObj.rotation.z += dt * 1.1;
+      for (const f of hero.userData.skinAura.userData.flap || []) f.obj.rotation.y = f.side * (0.2 + Math.sin(t * 3.4) * 0.25);
+    }
 
     if (heroAnim > 0) {
       heroAnim = Math.max(0, heroAnim - dt * 2.2);
       const s = Math.sin(heroAnim * Math.PI);
-      hero.position.x = -2.35 + s * 2.6;
+      hero.position.x = -2.35 + s * 2.4;
       hero.userData.rightArm.rotation.x = -s * 1.55;
+      hero.userData.rightArm.position.z = 0.24 + s * 0.45;
     } else {
       hero.position.x += (-2.35 - hero.position.x) * Math.min(1, dt * 8);
       hero.userData.rightArm.rotation.x = Math.sin(t * 2.1) * 0.08;
+      hero.userData.rightArm.position.z = 0.24;
     }
 
     if (foe) {
-      foe.position.y = Math.sin(t * 2.2) * 0.1;
       for (const sp of foe.userData.spinParts || []) {
         sp.rotation.z += dt * 1.4;
-        sp.rotation.x += dt * 0.6;
+        sp.rotation.x += dt * 0.5;
       }
-      if (foeHitAnim > 0) {
-        foeHitAnim = Math.max(0, foeHitAnim - dt * 2.5);
-        const s = Math.sin(foeHitAnim * Math.PI);
-        foe.position.x = 2.35 + s * 0.55;
-        foe.userData.matBody.emissive.setHex(0xff4444);
-        foe.userData.matBody.emissiveIntensity = s * 0.9;
-      } else if (foeAtkAnim > 0) {
-        foeAtkAnim = Math.max(0, foeAtkAnim - dt * 2.2);
-        const s = Math.sin(foeAtkAnim * Math.PI);
-        foe.position.x = 2.35 - s * 2.2;
+      if (foeExitMode) {
+        foeExitProg = Math.min(1, foeExitProg + dt * 2.2);
+        const k = 1 - foeExitProg;
+        if (foeExitMode === 'defeat') {
+          foe.scale.setScalar(Math.max(0.01, (foe.userData.baseScale || 1) * k));
+          foe.rotation.y += dt * 9;
+          foe.position.y = foeExitProg * 0.7;
+        } else {
+          foe.position.x = 2.35 + foeExitProg * 4.2;
+          foe.position.y = Math.sin(foeExitProg * Math.PI) * 0.8;
+          foe.scale.setScalar(Math.max(0.01, (foe.userData.baseScale || 1) * (0.3 + 0.7 * k)));
+        }
       } else {
-        foe.position.x += (2.35 - foe.position.x) * Math.min(1, dt * 8);
-        foe.userData.matBody.emissiveIntensity = 0;
+        foe.position.y = Math.sin(t * 2.2) * 0.1;
+        if (foeHitAnim > 0) {
+          foeHitAnim = Math.max(0, foeHitAnim - dt * 2.5);
+          const s = Math.sin(foeHitAnim * Math.PI);
+          foe.position.x = 2.35 + s * 0.55;
+          foe.userData.matBody.color.setRGB(1, 1 - s * 0.55, 1 - s * 0.55);
+        } else if (foeAtkAnim > 0) {
+          foeAtkAnim = Math.max(0, foeAtkAnim - dt * 2.2);
+          const s = Math.sin(foeAtkAnim * Math.PI);
+          foe.position.x = 2.35 - s * 2.2;
+        } else {
+          foe.position.x += (2.35 - foe.position.x) * Math.min(1, dt * 8);
+          foe.userData.matBody.color.setRGB(1, 1, 1);
+        }
       }
     }
 
@@ -1033,7 +1152,8 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
       camera.position.x += (Math.sin(t * 0.5) * 0.12 - camera.position.x) * Math.min(1, dt * 4);
       camera.position.y += (2.0 - camera.position.y) * Math.min(1, dt * 4);
     }
-    camera.lookAt(0, 0.95, 0);
+    camera.position.z = baseCamZ;
+    camera.lookAt(0, 1.05, 0);
 
     sparks.update(dt);
     renderer.render(scene, camera);
@@ -1042,9 +1162,12 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
   raf = requestAnimationFrame(loop);
 
   function destroy() {
+    if (dead) return;
     dead = true;
     if (raf) cancelAnimationFrame(raf);
     if (ro) ro.disconnect();
+    sparks.dispose();
+    disposeObject3D(scene);
     renderer.dispose();
   }
 
@@ -1071,11 +1194,26 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
     heal() {
       sparks.burst(new THREE.Vector3(-2.35, 1.1, 0.2), '#51cf66', 32);
     },
+    defeat() {
+      foeExitMode = 'defeat';
+      foeExitProg = 0;
+      sparks.burst(new THREE.Vector3(2.35, 1.2, 0.2), '#ffd43b', 44);
+    },
+    flee() {
+      foeExitMode = 'flee';
+      foeExitProg = 0;
+    },
     setMonster({ regionId: nextReg, boss: nextBoss } = {}) {
-      if (foe) scene.remove(foe);
+      if (dead) return;
+      if (foe) {
+        scene.remove(foe);
+        disposeObject3D(foe);
+      }
+      foeExitMode = '';
+      foeExitProg = 0;
       foe = buildMonster3D({ regionId: nextReg || regionId, boss: !!nextBoss });
       foe.position.set(2.35, 0, 0);
-      foe.rotation.y = -Math.PI * 0.35;
+      foe.rotation.y = -0.18;
       scene.add(foe);
     },
   };

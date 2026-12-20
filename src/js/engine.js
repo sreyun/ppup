@@ -313,19 +313,46 @@ export function prepareQuestion(q, rng) {
   return out;
 }
 
-// 从题库里取一道题:同知识点、难度最接近,避开本关已出和 24 小时内答过的题。
+// 跨局短期已出题队列(按 save 隔离,避免多子女串扰及重进关卡撞到同一道开场题)
+const recentBySave = new WeakMap();
+const RECENT_MAX = 60;
+function recentListOf(save) {
+  if (!save || typeof save !== 'object') return [];
+  let arr = recentBySave.get(save);
+  if (!arr) {
+    arr = [];
+    recentBySave.set(save, arr);
+  }
+  return arr;
+}
+function markServed(save, id) {
+  if (!id || id.startsWith('gen:') || !save || typeof save !== 'object') return;
+  const arr = recentListOf(save);
+  const idx = arr.indexOf(id);
+  if (idx >= 0) arr.splice(idx, 1);
+  arr.push(id);
+  if (arr.length > RECENT_MAX) arr.shift();
+}
+
+function pickFromBand(save, cand, difficulty, rng) {
+  const near = cand.filter((x) => Math.abs(x.difficulty - difficulty) <= 1);
+  const pool = near.length >= 2 ? near : cand;
+  const picked = pool[Math.floor(rng() * pool.length)];
+  markServed(save, picked.id);
+  return prepareQuestion(picked, rng);
+}
+
+// 从题库里取一道题:同知识点、难度相近区间内真随机抽取,避开本关已出、本会话刚出过以及 24 小时内答过的题。
 // 知识点既有出题器又有手写题时两者交替:出题器管计算与变式,手写题管概念与易错点。
 export function pickQuestion(save, kp, difficulty, usedIds, rng, now, avoidId) {
   const grade = gradeOfKp(kp) || save.profile.grade;
+  const recent = recentListOf(save);
   const hand = isGenerated(kp) ? questionsOf(kp) : null;
-  if (hand && hand.length && rng() < 0.5) {
-    const fresh = hand.filter((x) => !usedIds.has(x.id) && !usedIds.has(x.stem) && !(save.answered[x.id] && now - save.answered[x.id] < 24 * HOUR));
-    if (fresh.length) {
-      const sorted = fresh
-        .map((x) => ({ x, gap: Math.abs(x.difficulty - difficulty), r: rng() }))
-        .sort((a, b) => a.gap - b.gap || a.r - b.r);
-      return prepareQuestion(sorted[0].x, rng);
-    }
+  if (hand && hand.length && rng() < 0.45) {
+    const fresh = hand.filter(
+      (x) => !usedIds.has(x.id) && !usedIds.has(x.stem) && !recent.includes(x.id) && !(save.answered[x.id] && now - save.answered[x.id] < 24 * HOUR),
+    );
+    if (fresh.length) return pickFromBand(save, fresh, difficulty, rng);
   }
   if (isGenerated(kp)) {
     for (let i = 0; i < 20; i++) {
@@ -338,13 +365,11 @@ export function pickQuestion(save, kp, difficulty, usedIds, rng, now, avoidId) {
   const all = questionsOf(kp);
   const pool = all.filter((x) => x.id !== avoidId).length ? all.filter((x) => x.id !== avoidId) : all;
   if (!pool.length) throw new Error(`知识点没有题目:${kp}`);
-  const fresh = pool.filter((x) => !usedIds.has(x.id) && !(save.answered[x.id] && now - save.answered[x.id] < 24 * HOUR));
-  const notUsed = pool.filter((x) => !usedIds.has(x.id));
-  const cand = fresh.length ? fresh : notUsed.length ? notUsed : pool;
-  const sorted = cand
-    .map((x) => ({ x, gap: Math.abs(x.difficulty - difficulty), r: rng() }))
-    .sort((a, b) => a.gap - b.gap || a.r - b.r);
-  return prepareQuestion(sorted[0].x, rng);
+  const notUsed = pool.filter((x) => !usedIds.has(x.id) && !usedIds.has(x.stem));
+  const freshStrict = notUsed.filter((x) => !recent.includes(x.id) && !(save.answered[x.id] && now - save.answered[x.id] < 24 * HOUR));
+  const freshNotRecent = notUsed.filter((x) => !recent.includes(x.id));
+  const cand = freshStrict.length ? freshStrict : freshNotRecent.length ? freshNotRecent : notUsed.length ? notUsed : pool;
+  return pickFromBand(save, cand, difficulty, rng);
 }
 
 function newSeedFrom(rng) {

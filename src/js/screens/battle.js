@@ -462,10 +462,11 @@ function next() {
       b.guess = wrongIdx;
       talk(say(ctx.save, 'star', 'guess', { opt: q.options[wrongIdx] }, now()));
     }
-  } else if (band() === 'low') {
+  } else if (ctx.save.settings.voice) {
+    // 默认所有年级出题后自动朗读题目(可在设置中关闭语音)
     setTimeout(() => {
       if (alive(b) && b.q === q && !b.locked) readQuestion();
-    }, 350);
+    }, 300);
   }
   return undefined;
 }
@@ -697,16 +698,22 @@ async function onCorrect(given, t) {
   const m = C.activeMonster(b);
   const killed = events.includes('monster_defeated');
 
-  // 1. 立即收起题目弹窗,全屏无遮挡呈现英雄出招、刀光特效与血条变化
+  // 1. 立即播放答对正向音效 + 收起题目弹窗全屏演出英雄出招与血条变化
+  sfx(b.combo >= 3 && b.combo % 3 === 0 ? 'combo' : 'correct');
   setQuestionOpen(false);
   await playAttack(hit);
   if (!alive(b)) return;
+  if (killed && battle3D && battle3D.active) battle3D.defeat();
   renderFoe({ hit: !killed, defeated: killed });
   renderStatus();
   if (hit.weakHit && hit.armored) setCallout('弱点命中,但被 Boss 护甲减半', 'armor');
-  else if (hit.weakHit) setCallout('弱点命中!伤害 ×2', 'weak');
+  else if (hit.weakHit) setCallout('弱点命中!伤害 ×2 · 太精准啦!', 'weak');
   else if (hit.armored) setCallout('Boss 护甲生效,提示后伤害减半', 'armor');
   else if (hit.affinity) setCallout(`学科共鸣! ${hit.affinity.name} 伤害 +15%`, 'good');
+  else {
+    const cheers = ['答对啦! 思路真清晰!', '太棒了! 漂亮的一击!', '真聪明! 继续保持!', '稳稳命中! 你越来越厉害啦!'];
+    setCallout(b.combo >= 3 ? `${b.combo} 连击爆发! 超厉害!` : cheers[b.asked % cheers.length], 'good');
+  }
   if (hit.chase) floatText('追光斩 +2 连击', 'combo', '#hero');
   if (hit.affinity) floatText(hit.affinity.fxName || '学科共鸣!', 'combo', '#foe');
 
@@ -965,6 +972,7 @@ async function onWrong(given, t) {
   await tutorSay(compose('tutor', 'wrong_second', `${q.hints[1]}${q.hints[2]}`));
   if (!alive(b)) return;
   if (!m.boss) {
+    if (battle3D && battle3D.active) battle3D.flee();
     renderFoe({ fled: true });
     if (!b.review) await talk(say(s, 'star', 'flee', {}, t));
     else await talk(scriptLine('star', b.reviewOutcome === 'failed' ? '这次又没认出它……我把它记好了,过几天再来。' : '它又溜走了,下次再来。', 'worry'));

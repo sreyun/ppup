@@ -254,7 +254,7 @@ function render() {
 
   let body;
   let filterBar = '';
-  const topStage = tab === 'home' ? home3DRoom(s, owned) : hero3DStage(s, owned);
+  const topStage = tab === 'wish' ? '' : tab === 'home' ? home3DRoom(s, owned) : hero3DStage(s, owned);
 
   if (tab === 'wish') {
     const wishes = (s.wishes || [])

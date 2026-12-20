@@ -100,6 +100,11 @@ function noise({ dur = 0.16, vol = 0.2, delay = 0, hp = 300, lp = 4000 }) {
 export function sfx(name) {
   if (!enabled || !AudioCtor) return;
   switch (name) {
+    case 'correct':
+      tone({ freq: 587, type: 'triangle', dur: 0.12, vol: 0.18 });
+      tone({ freq: 784, type: 'triangle', dur: 0.14, vol: 0.18, delay: 0.07 });
+      tone({ freq: 1047, type: 'sine', dur: 0.22, vol: 0.16, delay: 0.14 });
+      break;
     case 'slash':
       noise({ dur: 0.16, vol: 0.16, hp: 1200, lp: 6000 });
       tone({ freq: 880, to: 320, type: 'sawtooth', dur: 0.14, vol: 0.07 });

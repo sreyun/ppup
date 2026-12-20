@@ -6,6 +6,7 @@ import { portrait, sceneBackdrop } from '../art.js';
 import { courseOf, kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import { sfx } from '../sfx.js';
+import { speak } from '../voice.js';
 import { makeRng } from '../util.js';
 import { listChildren, getActiveChildId } from '../state.js';
 import {
@@ -35,9 +36,25 @@ let st = {
   qOpen: false,
   busy: false,
   lastFx: '',
+  lastReadQ: '',
   pollTimer: null,
   nextTimer: null,
 };
+
+function readDuelQuestion(q) {
+  if (!q || !ctx.save || !ctx.save.settings.voice) return;
+  const key = `${st.room?.id || ''}:${q.id}:${q.stem}`;
+  if (st.lastReadQ === key) return;
+  st.lastReadQ = key;
+  const prefs = ctx.save.settings;
+  const bnd = ctx.save.profile.grade <= 2 ? 'low' : 'high';
+  const lead = speak(q.read || q.stem, { role: 'narrator', band: bnd, emotion: 'encourage', prefs });
+  if (q.lang === 'en' && q.speak) {
+    lead.then(() => {
+      if (ctx.screen === 'arena' && st.qOpen) speak(q.speak, { role: 'narrator', band: bnd, lang: 'en-US', interrupt: false, prefs });
+    });
+  }
+}
 
 function stopPoll() {
   if (st.pollTimer) {
@@ -374,6 +391,9 @@ function startLocalBotDuel() {
 
 function render() {
   if (st.tab === 'duel' && st.room) {
+    const meNow = st.room.players.find((p) => p.key === st.myKey) || st.room.players[0];
+    const qNow = st.qOpen && st.room.status === 'playing' && meNow && !meNow.finished ? st.questions[meNow.idx] : null;
+    if (qNow) readDuelQuestion(qNow);
     mount(renderDuelStage(), {
       leaveDuel: () => {
         stopPoll();
@@ -441,7 +461,8 @@ function render() {
             const dmg = 22 + (fast ? 6 : 0) + Math.min(12, (me.combo - 1) * 4);
             me.score += dmg;
             foe.hp = Math.max(0, foe.hp - dmg);
-            st.lastFx = `暴击 -${dmg}!`;
+            st.lastFx = `太棒了! 暴击 -${dmg}!`;
+            sfx('correct');
             sfx('crit');
           } else {
             me.combo = 0;
