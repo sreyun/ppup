@@ -215,9 +215,9 @@ export async function pushSave(save, { baseRev, force = false } = {}) {
   return { rev, updatedAt: Number(data.updatedAt) || 0 };
 }
 
-// 墨老师自由提问。返回 {answer, left} 或 {blocked, reason, flag, answer}
-export async function askTutor({ question, grade, subject, nickname }) {
-  return request('POST', '/api/tutor/ask', { question, grade, subject, nickname });
+// 墨老师自由提问 / 小星伙伴 AI 对话。返回 {answer, left} 或 {blocked, reason, flag, answer}
+export async function askTutor({ question, grade, subject, nickname, role = 'tutor', favorite = '', history = [] }) {
+  return request('POST', '/api/tutor/ask', { question, grade, subject, nickname, role, favorite, history });
 }
 
 // ---------- 自定义模型配置(仅家长账号可用,返回结构已脱敏,不含明文密钥) ----------

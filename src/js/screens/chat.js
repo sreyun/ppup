@@ -5,9 +5,18 @@ import { icon } from '../icons.js';
 import { portrait, sceneBackdrop } from '../art.js';
 import { chatReply } from '../companion.js';
 import { recognitionSupported, createListener } from '../voice.js';
+import { cloudSnapshot, askTutor } from '../cloud.js';
 
 let endTimer = null;
 let micCleanup = null;
+let chatHistory = [];
+let chatBusy = false;
+
+function canUseAiChat(s) {
+  const cs = cloudSnapshot();
+  const hasModel = !!(cs.config.aiTutor || (cs.account && cs.account.activeModel));
+  return !!(cs.loggedIn && hasModel && s && s.settings && s.settings.aiTutor);
+}
 
 function clearChatTimers() {
   if (endTimer) {
@@ -24,32 +33,82 @@ function addMsg(who, text) {
   log.scrollTop = log.scrollHeight;
 }
 
-function handle(text) {
+async function handle(text) {
+  if (chatBusy) return;
   const s = ctx.save;
   ctx.chatRound += 1;
   addMsg('me', text);
+  chatHistory.push({ who: 'me', text });
   const r = chatReply(s, text, now(), ctx.chatRound);
   if (r.flag) {
     s.attention = s.attention || [];
     s.attention.push({ t: now(), flag: r.flag, text });
   }
   store();
-  addMsg('star', r.text);
-  talk(r);
-  if (r.end) {
+
+  const useAi = !r.flag && canUseAiChat(s);
+  let replyLine = r;
+  if (useAi) {
+    chatBusy = true;
+    const log = document.getElementById('chatlog');
+    const pending = document.createElement('div');
+    pending.className = 'msg star pending';
+    pending.innerHTML = '<span>小星正在认真思考…</span>';
+    if (log) {
+      log.appendChild(pending);
+      log.scrollTop = log.scrollHeight;
+    }
+    try {
+      const res = await askTutor({
+        question: text,
+        grade: s.profile.grade,
+        nickname: s.profile.nickname,
+        role: 'star',
+        favorite: (s.companion && s.companion.memory && s.companion.memory.favorite) || '',
+        history: chatHistory.slice(-6),
+      });
+      if (pending.isConnected) pending.remove();
+      if (ctx.screen !== 'chat') {
+        chatBusy = false;
+        return;
+      }
+      if (res && res.answer) {
+        replyLine = scriptLine('star', res.answer, res.blocked ? 'serious' : 'happy');
+        if (res.flag) {
+          s.attention = s.attention || [];
+          s.attention.push({ t: now(), flag: res.flag, text });
+          store();
+        }
+      }
+    } catch (_) {
+      if (pending.isConnected) pending.remove();
+    }
+    chatBusy = false;
+  }
+
+  if (ctx.screen !== 'chat') return;
+  chatHistory.push({ who: 'star', text: replyLine.text });
+  if (chatHistory.length > 12) chatHistory.splice(0, chatHistory.length - 12);
+  addMsg('star', replyLine.text);
+  talk(replyLine);
+  const maxRounds = useAi ? 8 : 3;
+  if (ctx.chatRound >= maxRounds) {
     if (endTimer) clearTimeout(endTimer);
     endTimer = setTimeout(() => {
       endTimer = null;
       if (ctx.screen === 'chat') go('hub');
-    }, 4500);
+    }, 5000);
   }
 }
 
 function render() {
   clearChatTimers();
+  chatHistory = [];
+  chatBusy = false;
   const s = ctx.save;
   ctx.chatRound = 0;
   const canMic = recognitionSupported();
+  const aiOn = canUseAiChat(s);
   mount(
     `<div class="stage-fullscreen sub-stage">
       ${sceneBackdrop('chn')}
@@ -57,7 +116,13 @@ function render() {
       ${appBar('chat')}
       <main class="page narrow chat sub-world">
         <section class="chat-card">
-          <div class="chat-head"><div class="face-lg" data-face="star">${portrait('star', 'happy')}</div><div><b>小星</b><span class="muted small">伙伴 · 由程序扮演 · 会记住你说的喜好</span></div></div>
+          <div class="chat-head">
+            <div class="face-lg" data-face="star">${portrait('star', 'happy')}</div>
+            <div>
+              <b>小星 ${aiOn ? '<span class="tag ok">AI 智能伙伴</span>' : '<span class="tag">本地伙伴模式</span>'}</b>
+              <span class="muted small">${aiOn ? '已接入你配置的大模型 · 会记住喜好并陪你探索知识' : '伙伴 · 登录家长账号并配置模型即可开启智能对话'}</span>
+            </div>
+          </div>
           <div id="chatlog" class="chatlog" aria-live="polite"></div>
           <div id="talk" hidden></div>
           <div class="chat-input">

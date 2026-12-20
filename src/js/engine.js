@@ -234,14 +234,16 @@ export function stageOrder(save, stage) {
   return { order, total };
 }
 
-// 关卡阶梯难度:第一关 1 星,最后一关 4.5 星,每过一关都更难一点;Boss 关再额外加一档
+// 关卡阶梯难度:第一关 1 星,最后一关 4.5 星;随着学生累计通关越来越多,自动叠加动态难度加成,Boss 关再加一档
 export const LADDER_MIN = 1;
 export const LADDER_MAX = 4.5;
 export const BOSS_LADDER_BONUS = 0.75;
 export function ladderDifficulty(save, stage) {
   const { order, total } = stageOrder(save, stage);
-  const base = total <= 1 ? LADDER_MIN : LADDER_MIN + (order / (total - 1)) * (LADDER_MAX - LADDER_MIN);
-  return stage && stage.boss ? Math.min(5, base + BOSS_LADDER_BONUS) : base;
+  const cleared = Object.values((save && save.stages) || {}).filter((x) => x && x.stars > 0).length;
+  const progressBonus = Math.min(1.25, cleared * 0.08);
+  const base = (total <= 1 ? LADDER_MIN : LADDER_MIN + (order / (total - 1)) * (LADDER_MAX - LADDER_MIN)) + progressBonus;
+  return stage && stage.boss ? Math.min(5, base + BOSS_LADDER_BONUS) : Math.min(5, base);
 }
 
 export function targetDifficulty(score, offset, ladder = null) {

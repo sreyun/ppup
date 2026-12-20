@@ -840,7 +840,15 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
             return { ...cur, aiUsage: { day: today, count: cur.aiUsage.count - 1 } };
           })
           .catch(() => {});
-      const payload = { question: screened.question, grade: Number(b.grade) || 0, subject: b.subject, nickname: String(b.nickname || '').slice(0, 12) };
+      const payload = {
+        question: screened.question,
+        grade: Number(b.grade) || 0,
+        subject: b.subject,
+        nickname: String(b.nickname || '').slice(0, 12),
+        role: b.role === 'star' ? 'star' : 'tutor',
+        favorite: String(b.favorite || '').slice(0, 20),
+        history: Array.isArray(b.history) ? b.history.slice(-6) : [],
+      };
       let answer = null;
       let usedProvider = '';
       if (custom.ok) {

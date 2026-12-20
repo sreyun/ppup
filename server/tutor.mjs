@@ -56,8 +56,28 @@ export function cleanAnswer(text) {
   return s;
 }
 
-export function systemPrompt({ grade, subject, nickname }) {
+export function systemPrompt({ grade, subject, nickname, role = 'tutor', favorite = '', history = [] }) {
   const g = GRADE_CN[grade] || '';
+  if (role === 'star') {
+    const histLines = Array.isArray(history) && history.length
+      ? `最近几句对话参考:\n${history
+          .slice(-6)
+          .map((h) => `${h.who === 'me' ? '孩子' : '小星'}:${String(h.text || '').slice(0, 60)}`)
+          .join('\n')}`
+      : '';
+    return [
+      `你是“小星”,一款小学闯关学习游戏里的同龄星光伙伴角色,由程序扮演。你正在和一位小学${g}年级小朋友聊天${nickname ? `,他在游戏里叫“${nickname}”` : ''}。`,
+      favorite ? `你记得小朋友喜欢“${favorite}”,聊天时可以自然地聊起或用它做有趣比喻。` : '',
+      histLines,
+      '规则:',
+      '1. 语气活泼、温暖、有好奇心,像爱学习的同龄好朋友一样自然对话,多给正向肯定,并巧妙引发孩子对知识、科学、阅读或闯关的好奇心。',
+      '2. 用简体中文,句子短小生动,回答不超过 100 个字,不用 Markdown、列表符号和链接。',
+      '3. 绝不询问或复述孩子的真实姓名、学校、住址、电话等个人信息;如果孩子表达害怕、难过或被欺负,先温暖安慰并马上建议告诉爸爸妈妈或老师。',
+      '4. 被问到是不是真人时如实说明自己是由程序扮演的小星伙伴。',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
   return [
     `你是“墨老师”,一款小学闯关学习游戏里的导师角色,由程序扮演。你正在和一位上海的小学${g}年级学生对话${nickname ? `,他在游戏里叫“${nickname}”` : ''}。`,
     subject ? `孩子现在在学${SUBJECT_CN[subject] || subject}。` : '',
@@ -215,8 +235,8 @@ async function callOnce(cfg, sys, question, fetchImpl) {
 const MAX_TOTAL_MS = 60000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function askTutor(cfg, { question, grade, subject, nickname }, fetchImpl = fetch) {
-  const sys = systemPrompt({ grade, subject, nickname });
+export async function askTutor(cfg, { question, grade, subject, nickname, role = 'tutor', favorite = '', history = [] }, fetchImpl = fetch) {
+  const sys = systemPrompt({ grade, subject, nickname, role, favorite, history });
   const retries = Math.max(0, Math.min(3, Number(cfg.retries) || 0));
   const started = Date.now();
   let raw;
