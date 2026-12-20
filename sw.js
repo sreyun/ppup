@@ -1,5 +1,5 @@
 // 星光秘境轻量离线缓存 Service Worker(网络优先,绝不缓存 /api/* 与 /version.txt)
-const CACHE_NAME = 'ppup-static-v2';
+const CACHE_NAME = 'ppup-static-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

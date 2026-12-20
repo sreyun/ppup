@@ -213,6 +213,9 @@ export function normalizeSave(s) {
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
     if (s.settings[k] === undefined || s.settings[k] === null) s.settings[k] = v;
   }
+  s.settings.eyeBreakMinutes = Math.max(2, Math.min(60, Math.round(Number(s.settings.eyeBreakMinutes) || 15)));
+  s.settings.sessionMinutes = Math.max(5, Math.min(180, Math.round(Number(s.settings.sessionMinutes) || 15)));
+  s.settings.dailyMinutes = Math.max(s.settings.sessionMinutes, Math.min(360, Math.round(Number(s.settings.dailyMinutes) || 30)));
   s.profile = s.profile || {};
   s.profile.term = s.profile.term || '上';
   if (typeof s.updatedAt !== 'number') s.updatedAt = s.createdAt || Date.now();
@@ -240,6 +243,7 @@ export function normalizeSave(s) {
 const DEFAULT_SETTINGS = {
   sessionMinutes: 15,
   dailyMinutes: 30,
+  eyeBreakMinutes: 15,
   windowStart: 7,
   windowEnd: 21,
   voice: true,

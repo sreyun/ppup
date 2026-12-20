@@ -212,7 +212,7 @@ function renderRankView() {
   const s = ctx.save;
   const cs = cloudSnapshot();
   const activeId = getActiveChildId();
-  const grades = [0, 1, 2, 3, 4, 5];
+  const grades = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
   const rows = st.leaderboard
     .map((r) => {
       const cls = E.CLASSES[r.classId] || E.CLASSES.sword;

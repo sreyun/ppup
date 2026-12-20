@@ -127,10 +127,10 @@ test('课程体系:每册都有 2 道综合探究多选题,难度 4-5', () => {
   }
 });
 
-test('课程体系:一至五年级每学年都有上、下学期,每册五个区域齐全', () => {
-  assert.deepEqual(SUPPORTED_GRADES, [1, 2, 3, 4, 5]);
+test('课程体系:一至九年级每学年都有上、下学期,每册五个区域齐全', () => {
+  assert.deepEqual(SUPPORTED_GRADES, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
   for (const g of SUPPORTED_GRADES) assert.deepEqual(termsOf(g), ['上', '下'], `${g} 年级应有两个学期`);
-  assert.equal(COURSE_KEYS.length, 10);
+  assert.equal(COURSE_KEYS.length, 18);
   for (const key of COURSE_KEYS) {
     const c = COURSES[key];
     assert.equal(c.REGIONS.length, 5, `${key} 应有五个区域`);
@@ -210,7 +210,7 @@ test('内容校验器:全库无错误、无警告(学科不串、题目不重复
   const show = (list) => list.slice(0, 12).map((e) => `${e.code} ${e.where}:${e.detail}`).join('\n');
   assert.equal(errors.length, 0, `内容错误:\n${show(errors)}`);
   assert.equal(warnings.length, 0, `内容警告(${warnings.length}):\n${show(warnings)}`);
-  assert.equal(stats.courses, 10);
+  assert.equal(stats.courses, 18);
 });
 
 test('内容校验器:能抓出学科串题、重复题和答案泄露', () => {

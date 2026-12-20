@@ -267,21 +267,22 @@ export function resolveCorrect(b, save, { viaVoice = false, counts = true, now }
     addEvent(events, 'shield_gain');
   }
 
-  // 掌握度与奖励(24 小时内重复答对不再发金币经验;家园装饰带来轻度学习经验加成)
+  // 掌握度与奖励(每道答对的题都有金币与经验反馈;24 小时内重复练习也保底发 1 金币巩固奖励;家园装饰带来轻度学习经验加成)
+  let earnedGold = 0;
+  let earnedExp = 0;
   if (counts) {
     E.applyMastery(s, q.kp, { correct: true, attemptNo, difficulty: q.difficulty }, t);
-    if (!repeat) {
-      const gold = E.addGold(s, E.goldForAnswer({ attemptNo, difficulty: q.difficulty }), '答对题目', t);
-      const baseExp = E.expForAnswer({ attemptNo, difficulty: q.difficulty });
-      const expMult = E.homeExpMultiplier(s, b.region ? b.region.id : 'all');
-      const exp = Math.round(baseExp * expMult);
-      b.gold += gold;
-      b.exp += exp;
-      const ups = E.addExp(s, exp);
-      if (ups) {
-        b.levelUps += ups;
-        addEvent(events, 'level_up');
-      }
+    const baseGold = repeat ? 1 : E.goldForAnswer({ attemptNo, difficulty: q.difficulty });
+    earnedGold = E.addGold(s, baseGold, repeat ? '复习巩固答对' : '答对题目', t);
+    const baseExp = E.expForAnswer({ attemptNo, difficulty: q.difficulty });
+    const expMult = E.homeExpMultiplier(s, b.region ? b.region.id : 'all');
+    earnedExp = repeat ? Math.max(2, Math.round(baseExp * 0.5 * expMult)) : Math.round(baseExp * expMult);
+    b.gold += earnedGold;
+    b.exp += earnedExp;
+    const ups = E.addExp(s, earnedExp);
+    if (ups) {
+      b.levelUps += ups;
+      addEvent(events, 'level_up');
     }
     s.answered[q.id] = t;
     s.daily.correct += 1;
@@ -340,7 +341,7 @@ export function resolveCorrect(b, save, { viaVoice = false, counts = true, now }
 
   if (hits.weakHit) addEvent(events, 'weak_hit');
   if (hits.armored) addEvent(events, 'armored');
-  b.lastHit = { ...hits, attemptNo, dealt, given: undefined };
+  b.lastHit = { ...hits, attemptNo, dealt, gold: earnedGold, exp: earnedExp, given: undefined };
   b.lastEvents = events;
   return events;
 }

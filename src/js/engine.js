@@ -135,7 +135,7 @@ export function createSave({ grade, term = '上', nickname, classId, gender, fav
     createdAt: now,
     updatedAt: now,
     parent: { pinHash, consentAt: now },
-    settings: { sessionMinutes: grade <= 2 ? 15 : 25, dailyMinutes: grade <= 2 ? 30 : 45, windowStart: 7, windowEnd: 21, voice: true, sfx: true, voiceChat: true, aiTutor: false, demoDue: false },
+    settings: { sessionMinutes: grade <= 2 ? 15 : 25, dailyMinutes: grade <= 2 ? 30 : 45, eyeBreakMinutes: 15, windowStart: 7, windowEnd: 21, voice: true, sfx: true, voiceChat: true, aiTutor: false, demoDue: false },
     profile: { nickname, grade, term, classId: cls.id, gender: g },
     hero: { level: 1, exp: 0 },
     wallet: { gold: 0, tickets: 0 },
@@ -595,15 +595,17 @@ export function settleGoals(save, now) {
   return done;
 }
 
-// 加金币:每日上限 100,超过后按 10% 发放。返回实际到账数。
+// 加金币:每日上限 100,超过后按 10% 发放;单次有效奖励保底 +1 金币,绝不出现“答对却得 0 金币”的挫败感。返回实际到账数。
 export function addGold(save, amount, reason, now) {
   ensureDaily(save, now);
+  const amt = Math.max(0, Math.floor(Number(amount) || 0));
+  if (amt <= 0) return 0;
   const room = Math.max(0, DAILY_GOLD_CAP - save.daily.goldEarned);
-  const full = Math.min(room, amount);
-  const reduced = Math.floor((amount - full) * 0.1);
-  const got = full + reduced;
+  const full = Math.min(room, amt);
+  const reduced = Math.floor((amt - full) * 0.1);
+  const got = Math.max(1, full + reduced);
   save.daily.goldEarned += got;
-  if (got > 0) addCurrency(save, 'gold', got, reason, now);
+  addCurrency(save, 'gold', got, reason, now);
   return got;
 }
 

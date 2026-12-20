@@ -3406,5 +3406,115 @@ body.band-low .passage-body { font-size: 18px; line-height: 1.95; }
 .boss-mood-bubble.mood-rage .bm-body em { color: #ff8787; }
 .boss-mood-bubble.mood-shock { border-color: rgba(56, 189, 248, 0.85); }
 .boss-mood-bubble.mood-shock .bm-body em { color: #7dd3fc; }
+.boss-mood-bubble.mood-hurt { border-color: rgba(251, 146, 60, 0.85); }
+.boss-mood-bubble.mood-hurt .bm-body em { color: #fdba74; }
+.boss-mood-bubble.mood-flee { border-color: rgba(148, 163, 184, 0.7); }
+.boss-mood-bubble.mood-flee .bm-body em { color: #cbd5e1; }
 .boss-mood-bubble.mood-defeated { border-color: rgba(74, 222, 128, 0.85); }
 .boss-mood-bubble.mood-defeated .bm-body em { color: #86efac; }
+
+/* ============== v3.0 产品经理级视觉体系、暗金沉浸式HUD、1-9年级分组与家长端专业化 ============== */
+.foe-side { cursor: pointer; }
+.float.gold {
+  color: #ffe066;
+  font-size: 20px;
+  font-weight: 900;
+  text-shadow: 0 2px 10px rgba(245, 159, 0, 0.85), 0 0 20px rgba(255, 224, 102, 0.65);
+}
+
+/* 强化战斗底部黑曜鎏金玻璃 HUD(彻底杜绝刺眼白块与底部蓝边) */
+.battle-fullscreen {
+  background: #0b1024;
+  min-height: 100dvh;
+}
+.battle-fullscreen .battle-talk-float {
+  background: linear-gradient(100deg, rgba(11, 16, 38, 0.84) 0%, rgba(19, 27, 58, 0.78) 55%, rgba(11, 16, 38, 0.86) 100%) !important;
+  border: 1px solid rgba(255, 216, 122, 0.42) !important;
+  box-shadow: 0 12px 34px rgba(4, 8, 22, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+.battle-fullscreen .dock-float {
+  background: linear-gradient(180deg, rgba(12, 17, 40, 0.84) 0%, rgba(8, 12, 28, 0.92) 100%) !important;
+  border: 1px solid rgba(255, 216, 122, 0.36) !important;
+  box-shadow: 0 18px 44px rgba(4, 8, 22, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+}
+.battle-fullscreen .dock-float .skill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.04) 100%) !important;
+  border: 1px solid rgba(255, 224, 130, 0.24) !important;
+}
+.battle-fullscreen .dock-float .skill.accent:not(:disabled) {
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.52) 0%, rgba(59, 91, 219, 0.45) 100%) !important;
+  border-color: rgba(216, 180, 254, 0.72) !important;
+}
+.battle-fullscreen .dock-float .skill.mic:not(:disabled) {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.36) 0%, rgba(37, 99, 235, 0.32) 100%) !important;
+  border-color: rgba(125, 211, 252, 0.62) !important;
+}
+
+/* 1-9 年级分组标题与初中星曜卡片 */
+.grade-section-hd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 8px;
+  font-size: 14px;
+  color: rgba(255, 252, 240, 0.92);
+}
+.grade-tile.junior {
+  border-color: rgba(167, 139, 250, 0.42);
+  background: linear-gradient(160deg, rgba(46, 30, 88, 0.56), rgba(18, 24, 52, 0.66));
+}
+.grade-group-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-2);
+  letter-spacing: 0.04em;
+  margin: 8px 0 6px;
+}
+
+/* 家长端专业级产品视觉升级:温润云灰画布 + 清晰指标卡片 + 诊断行动横幅 */
+.parent-page {
+  background: linear-gradient(180deg, #f3f5fb 0%, #eef1f8 100%);
+  min-height: 100vh;
+}
+.parent-page .tabs {
+  background: #ffffff;
+  border: 1px solid #e2e7f3;
+  border-radius: 16px;
+  padding: 6px;
+  box-shadow: 0 4px 16px rgba(29, 35, 64, 0.05);
+  gap: 4px;
+}
+.parent-page .tab {
+  border-radius: 11px;
+  font-weight: 600;
+  transition: background 0.16s, color 0.16s, box-shadow 0.16s;
+}
+.parent-page .tab.on {
+  background: linear-gradient(135deg, #3b5bdb 0%, #5c7cfa 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(59, 91, 219, 0.28);
+}
+.parent-page .panel {
+  background: #ffffff;
+  border: 1px solid #e4e9f5;
+  border-radius: 16px;
+  box-shadow: 0 4px 18px rgba(29, 35, 64, 0.05);
+}
+.parent-page .kpi {
+  background: linear-gradient(180deg, #ffffff 0%, #f8faff 100%);
+  border: 1px solid #e2e8f5;
+  border-top: 3px solid #3b5bdb;
+  border-radius: 14px;
+  box-shadow: 0 4px 14px rgba(29, 35, 64, 0.05);
+}
+.parent-page .kpi.ok { border-top-color: #2f9e6e; }
+.parent-page .kpi.hot { border-top-color: #e8590c; }
+.parent-page .report-focus {
+  background: linear-gradient(135deg, #fff9eb 0%, #fff4dc 100%);
+  border-color: #f6dca8;
+}
+.meet .face-xl,
+.theater-hero-row .face-lg {
+  flex: none;
+  aspect-ratio: 1 / 1;
+}

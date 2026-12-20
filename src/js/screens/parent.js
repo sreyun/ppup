@@ -2,7 +2,7 @@
 import { ctx, go, register, now, store } from '../ctx.js';
 import { mount, esc, toast, modal, closeModal, confirmBox, bar } from '../ui.js';
 import { icon } from '../icons.js';
-import { COURSES, COURSE_KEYS, courseOf } from '../content/index.js';
+import { COURSES, COURSE_KEYS, courseOf, kpName } from '../content/index.js';
 import * as E from '../engine.js';
 import { CHARACTERS } from '../companion.js';
 import { hashPin, wipeSave, validateCloudSave, persist, flushSave, listChildren, getActiveChildId, setActiveChild, upsertChild } from '../state.js';
@@ -104,53 +104,82 @@ function overview() {
 
 function report() {
   const s = ctx.save;
+  const cur = courseOf(s);
   const rep = E.masteryReport(s);
   const groups = {};
   for (const r of rep) (groups[r.subject] = groups[r.subject] || []).push(r);
-  const summaryKpis = Object.entries(groups)
-    .map(([sub, list]) => {
+  const totalKps = rep.length || 1;
+  const masteredKps = rep.filter((r) => r.score >= 80).length;
+  const overallAvg = Math.round(rep.reduce((a, b) => a + b.score, 0) / totalKps);
+  const activeWrongs = Object.values(s.wrongBook || {}).filter((w) => !w.defeatedAt);
+  const weak = E.weakestKps(s, 3);
+  const summaryKpis = [
+    `<div class="kpi ${overallAvg >= 80 ? 'ok' : overallAvg < 40 ? 'hot' : ''}"><b>${overallAvg}%</b><span>${esc(cur.fullLabel)}综合掌握</span></div>`,
+    `<div class="kpi ok"><b>${masteredKps}/${rep.length}</b><span>已掌握知识点</span></div>`,
+    ...Object.entries(groups).map(([sub, list]) => {
       const avg = Math.round(list.reduce((a, b) => a + b.score, 0) / Math.max(1, list.length));
       return `<div class="kpi ${avg >= 80 ? 'ok' : avg < 40 ? 'hot' : ''}"><b>${avg}%</b><span>${SUBJECT_NAME[sub] || sub}均分</span></div>`;
-    })
-    .join('');
-  const wrongs = Object.values(s.wrongBook || {})
-    .filter((w) => !w.defeatedAt)
+    }),
+  ].join('');
+  const wrongs = activeWrongs
+    .slice()
     .sort((a, b) => (b.times || 1) - (a.times || 1) || (a.due || 0) - (b.due || 0))
-    .slice(0, 8);
-  const wrongDiag = `<section class="panel"><div class="panel-head"><h3>近期错题与错因诊断</h3><span class="muted small">共 ${Object.values(s.wrongBook || {}).filter((w) => !w.defeatedAt).length} 道待巩固</span></div>
+    .slice(0, 10);
+  const focusBanner = weak.length
+    ? `<section class="panel report-focus">
+        <div class="panel-head"><h3>薄弱点行动建议</h3><span class="tag accent">智能诊断</span></div>
+        <p class="small muted">以下知识点当前掌握度偏低，建议孩子下次闯关优先巩固，系统也会在复习与 Boss 战中自动加重它们的出现频率：</p>
+        <div class="chips">${weak.map((w) => `<span class="tag hot">${esc(w.name)} · ${w.score}分</span>`).join('')}</div>
+      </section>`
+    : '';
+  const wrongDiag = `<section class="panel"><div class="panel-head"><h3>近期错题与错因诊断</h3><span class="tag ${activeWrongs.length ? 'hot' : 'ok'}">共 ${activeWrongs.length} 道待巩固</span></div>
     ${
       wrongs.length
         ? `<ul class="mastery-list">${wrongs
             .map(
-              (w) => `<li><div class="m-row"><span><b>${esc(kpName(w.kp))}</b> · ${esc(String(w.stem || '').slice(0, 48))}</span><span class="tag hot">错 ${w.times || 1} 次</span></div>${w.cause ? `<div class="small muted">可能错因: ${esc(w.cause)}</div>` : ''}</li>`,
+              (w) => `<li><div class="m-row"><span><b>${esc(kpName(w.kp) || w.kp || '综合知识点')}</b> · ${esc(String(w.stem || '').slice(0, 56))}</span><span class="tag hot">错 ${w.times || 1} 次</span></div>${w.cause ? `<div class="small muted">可能错因：${esc(w.cause)}</div>` : ''}</li>`,
             )
             .join('')}</ul>`
-        : '<p class="muted small">目前没有待巩固错题,孩子掌握得很扎实!</p>'
+        : '<p class="muted small">目前没有待巩固错题，孩子当前知识掌握非常扎实！</p>'
     }</section>`;
   const subjectPanels = Object.entries(groups)
-    .map(
-      ([sub, list]) => `<section class="panel"><div class="panel-head"><h3>${SUBJECT_NAME[sub] || sub}</h3><span class="muted small">0-39 生疏 · 40-79 练习中 · 80 以上已掌握</span></div>
+    .map(([sub, list]) => {
+      const avg = Math.round(list.reduce((a, b) => a + b.score, 0) / Math.max(1, list.length));
+      return `<section class="panel"><div class="panel-head"><h3>${SUBJECT_NAME[sub] || sub} <span class="tag ${avg >= 80 ? 'ok' : avg < 40 ? 'hot' : ''}">${avg}分</span></h3><span class="muted small">0-39 生疏 · 40-79 练习中 · 80 以上已掌握</span></div>
       <ul class="mastery-list">${list
         .map((r) => `<li><div class="m-row"><span>${esc(r.name)}</span><span class="m-num"><b>${r.score}</b> <em class="lbl">${r.label}</em>${r.last ? ` <span class="muted small">${new Date(r.last).toLocaleDateString()}</span>` : ''}</span></div>${bar(r.score, r.score >= 80 ? 'ok' : r.score >= 40 ? '' : 'low')}</li>`)
-        .join('')}</ul></section>`,
-    )
+        .join('')}</ul></section>`;
+    })
     .join('');
-  return `<div class="kpis">${summaryKpis}</div>${wrongDiag}${subjectPanels}`;
+  return `<div class="kpis">${summaryKpis}</div>${focusBanner}${wrongDiag}${subjectPanels}`;
 }
 
 function timeTab() {
   const st = ctx.save.settings;
-  const sel = (id, opts, v, unit = '') => {
-    const list = opts.includes(v) ? opts : [...opts, v].sort((a, b) => a - b);
-    return `<select id="${id}">${list.map((o) => `<option value="${o}" ${o === v ? 'selected' : ''}>${o}${unit}</option>`).join('')}</select>`;
-  };
+  const eyeMin = Math.max(2, Number(st.eyeBreakMinutes) || 15);
+  const hoursStart = Array.from({ length: 24 }, (_, i) => i);
+  const hoursEnd = Array.from({ length: 24 }, (_, i) => i + 1);
+  const fmtHour = (h) => `${String(h).padStart(2, '0')}:00`;
+  const selHour = (id, list, v) =>
+    `<select id="${id}">${list.map((o) => `<option value="${o}" ${o === v ? 'selected' : ''}>${fmtHour(o)}</option>`).join('')}</select>`;
   return `<div class="grid2">
-    <section class="panel form"><div class="panel-head"><h3>时间管理</h3></div>
-      <label class="field"><span>单节时长</span>${sel('sm', [10, 15, 20, 25, 30], st.sessionMinutes, ' 分钟')}</label>
-      <label class="field"><span>每日总时长</span>${sel('dm', [20, 30, 45, 60], st.dailyMinutes, ' 分钟')}</label>
-      <div class="field-row"><label class="field"><span>每天从</span>${sel('ws', [6, 7, 8, 9, 10, 14, 15, 16], st.windowStart, ':00')}</label><label class="field"><span>到</span>${sel('we', [17, 18, 19, 20, 21, 22, 23, 24], st.windowEnd, ':00')}</label></div>
-      <p class="small muted">护眼休息固定每 15 分钟一次,不能关闭。今天已学 ${Math.round(ctx.save.daily.minutes)} 分钟。</p>
-      <div class="btns"><button class="btn primary" data-act="savetime">保存</button><button class="btn secondary" data-act="extend">今天再延长 10 分钟</button></div>
+    <section class="panel form"><div class="panel-head"><h3>学习时长与护眼自定义</h3><span class="tag ok">家长可控</span></div>
+      <div class="field-row">
+        <label class="field"><span>单次学习时长（5–180 分钟）</span><input id="sm" type="number" min="5" max="180" step="1" value="${Math.round(Number(st.sessionMinutes) || 15)}"></label>
+        <label class="field"><span>每日总学习时长（10–360 分钟）</span><input id="dm" type="number" min="10" max="360" step="1" value="${Math.round(Number(st.dailyMinutes) || 30)}"></label>
+      </div>
+      <div class="chips" style="margin:6px 0 12px">
+        <button type="button" class="chip-btn sm" data-act="timepreset" data-sm="15" data-dm="30" data-eb="10">低年级轻松(15/30分)</button>
+        <button type="button" class="chip-btn sm" data-act="timepreset" data-sm="25" data-dm="45" data-eb="15">标准专注(25/45分)</button>
+        <button type="button" class="chip-btn sm" data-act="timepreset" data-sm="40" data-dm="90" data-eb="20">高年级冲刺(40/90分)</button>
+      </div>
+      <div class="field-row">
+        <label class="field"><span>每日开放时间（起）</span>${selHour('ws', hoursStart, Number(st.windowStart) ?? 7)}</label>
+        <label class="field"><span>每日开放时间（止）</span>${selHour('we', hoursEnd, Number(st.windowEnd) ?? 21)}</label>
+      </div>
+      <label class="field"><span>护眼休息间隔（不得低于 2 分钟，上限 60 分钟）</span><input id="eb" type="number" min="2" max="60" step="1" value="${eyeMin}"></label>
+      <p class="small muted">每学习 <b>${eyeMin} 分钟</b> 将自动进入 20 秒远眺护眼休息（最小间隔 2 分钟，不可关闭）。今天已学 <b>${Math.round(ctx.save.daily.minutes)}</b> 分钟。</p>
+      <div class="btns"><button class="btn primary" data-act="savetime">保存时长设置</button><button class="btn secondary" data-act="extend">今天再延长 10 分钟</button></div>
     </section>
     <section class="panel form"><div class="panel-head"><h3>功能开关</h3></div>
       <label class="switch"><input type="checkbox" id="fv" ${st.voice ? 'checked' : ''}><span>语音朗读</span></label>
@@ -229,12 +258,20 @@ function memoryTab() {
 function dataTab() {
   const s = ctx.save;
   const cur = courseOf(s);
-  return `<section class="panel form"><div class="panel-head"><h3>年级与学期</h3></div>
-      <p>当前:<b>${cur.label}${cur.termLabel}</b>。切换后各年级、各学期的掌握度和关卡进度分别保留。</p>
-      <div class="btns wrap">${COURSE_KEYS.map((k) => {
+  const primaryKeys = COURSE_KEYS.filter((k) => COURSES[k].grade <= 5);
+  const juniorKeys = COURSE_KEYS.filter((k) => COURSES[k].grade >= 6);
+  const renderGradeBtns = (keys) =>
+    keys
+      .map((k) => {
         const c = COURSES[k];
-        return `<button class="btn secondary" data-act="grade" data-g="${c.grade}" data-t="${c.term}" ${k === cur.key ? 'disabled' : ''}>${c.label}${c.termLabel}</button>`;
-      }).join('')}</div>
+        return `<button class="btn ${k === cur.key ? 'primary' : 'secondary'} sm" data-act="grade" data-g="${c.grade}" data-t="${c.term}" ${k === cur.key ? 'disabled' : ''}>${c.label}${c.termLabel}</button>`;
+      })
+      .join('');
+  return `<section class="panel form"><div class="panel-head"><h3>年级与学期</h3><span class="tag accent">${cur.label}${cur.termLabel}</span></div>
+      <p>当前：<b>${cur.label}${cur.termLabel}</b>。切换后各年级、各学期的掌握度和关卡进度均独立保留，支持小学 1-5 年级至初中 6-9 年级全学段切换。</p>
+      <div class="grade-group-label">小学阶段（一至五年级）</div>
+      <div class="btns wrap">${renderGradeBtns(primaryKeys)}</div>
+      ${juniorKeys.length ? `<div class="grade-group-label" style="margin-top:14px">初中阶段（六至九年级）</div><div class="btns wrap">${renderGradeBtns(juniorKeys)}</div>` : ''}
     </section>
     <section class="panel form"><div class="panel-head"><h3>数据</h3></div>
       <p class="small muted">${cloudSnapshot().config.accounts ? '学习数据保存在本机浏览器;登录家长账号后可在“账号与同步”备份到云端。' : '全部学习数据只保存在这台设备的浏览器里。'}</p>
@@ -616,19 +653,38 @@ function render() {
         }
         renderIfOpen();
       },
+      timepreset: (el) => {
+        const smEl = document.getElementById('sm');
+        const dmEl = document.getElementById('dm');
+        const ebEl = document.getElementById('eb');
+        if (smEl) smEl.value = el.dataset.sm;
+        if (dmEl) dmEl.value = el.dataset.dm;
+        if (ebEl) ebEl.value = el.dataset.eb;
+        toast('已填入预设时长，点“保存时长设置”生效', 'ok');
+      },
       savetime: () => {
         const st = s.settings;
-        st.sessionMinutes = Number(document.getElementById('sm').value);
-        st.dailyMinutes = Number(document.getElementById('dm').value);
-        st.windowStart = Number(document.getElementById('ws').value);
-        st.windowEnd = Number(document.getElementById('we').value);
+        const rawSm = Number(document.getElementById('sm').value);
+        const rawDm = Number(document.getElementById('dm').value);
+        const rawEb = Number(document.getElementById('eb').value);
+        const ws = Number(document.getElementById('ws').value);
+        const we = Number(document.getElementById('we').value);
+        if (!Number.isFinite(rawSm) || rawSm < 5 || rawSm > 180) return toast('单次学习时长需在 5–180 分钟之间', 'warn');
+        if (!Number.isFinite(rawDm) || rawDm < 10 || rawDm > 360) return toast('每日总学习时长需在 10–360 分钟之间', 'warn');
+        if (!Number.isFinite(rawEb) || rawEb < 2 || rawEb > 60) return toast('护眼休息间隔时长不得低于 2 分钟（2–60 分钟）', 'warn');
+        if (we <= ws) return toast('每日开放结束时间需要晚于开始时间', 'warn');
+        st.sessionMinutes = Math.round(rawSm);
+        st.dailyMinutes = Math.max(st.sessionMinutes, Math.round(rawDm));
+        st.eyeBreakMinutes = Math.max(2, Math.round(rawEb));
+        st.windowStart = ws;
+        st.windowEnd = we;
         ctx.session.timeUp = s.daily.minutes >= st.dailyMinutes;
         if (!ctx.session.timeUp) {
           ctx.session.closed = false;
           ctx.session.closeReason = null;
         }
         store();
-        toast('已保存', 'ok');
+        toast(`已保存：单次 ${st.sessionMinutes} 分 / 每日 ${st.dailyMinutes} 分 / 护眼每 ${st.eyeBreakMinutes} 分`, 'ok');
         render();
       },
       extend: () => {

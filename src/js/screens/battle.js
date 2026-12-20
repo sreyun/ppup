@@ -34,11 +34,19 @@ const BOSS_TAUNTS = {
 const BOSS_MOOD_META = {
   taunt: { ico: '😏', label: '得意挑衅', cls: 'mood-taunt' },
   shock: { ico: '😱', label: '弱点受惊', cls: 'mood-shock' },
+  hurt: { ico: '😣', label: '吃痛退却', cls: 'mood-hurt' },
   rage: { ico: '🔥', label: '狂暴觉醒', cls: 'mood-rage' },
   shield: { ico: '🛡️', label: '护甲展开', cls: 'mood-shield' },
   dizzy: { ico: '😵', label: '头晕目眩', cls: 'mood-dizzy' },
+  flee: { ico: '💨', label: '溜之大吉', cls: 'mood-flee' },
   defeated: { ico: '🏳️', label: '心服口服', cls: 'mood-defeated' },
 };
+const MOB_POKE_LINES = [
+  '别戳我啦！先答对我的题再说！',
+  '哼哼，你以为戳我两下我就会让路吗？',
+  '哎呀好痒！快拿出你的真本事来吧！',
+  '小心我的知识考题，接招吧小守护者！',
+];
 
 let bossMoodTimer = null;
 function showBossMood(mood, text) {
@@ -138,7 +146,7 @@ function frame() {
             <div class="hero-wrap" id="hero" data-face="${s.profile.classId}">${hero3D(s.profile.classId, { gender: E.heroGender(s), skinColor: skinColor(), weapon: E.equippedWeapon(s) })}</div>
             <div class="fighter-dais hero-dais" aria-hidden="true"><i></i></div>
           </div>
-          <div class="fighter foe-side" id="foe"></div>
+          <div class="fighter foe-side" id="foe" data-act="poke" title="点我互动"></div>
         </div>
         <canvas class="vfx-canvas" id="vfxCanvas" aria-hidden="true"></canvas>
         <div class="fx-layer" id="fx" aria-hidden="true"></div>
@@ -185,6 +193,14 @@ function frame() {
       },
       qopen: () => setQuestionOpen(true),
       qpeek: () => setQuestionOpen(false),
+      poke: () => {
+        const b2 = ctx.battle;
+        const m2 = b2 && C.activeMonster(b2);
+        if (!m2 || m2.hp <= 0 || m2.fled) return;
+        sfx('bump');
+        if (battle3D && battle3D.active) battle3D.bossTaunt();
+        showBossMood('taunt', `${m2.name}：${MOB_POKE_LINES[Math.floor(Math.random() * MOB_POKE_LINES.length)]}`);
+      },
     },
   );
   renderSfxButton();
@@ -216,6 +232,7 @@ function frame() {
       weapon: wp,
       regionId: b.region.id,
       boss: !!(curM ? curM.boss : b.isBoss),
+      monsterName: curM ? curM.name : '',
     };
     loadThree3D()
       .then((m) => {
@@ -739,11 +756,14 @@ async function onCorrect(given, t) {
   setQuestionOpen(false);
   await playAttack(hit);
   if (!alive(b)) return;
+  const curMHit = C.activeMonster(b);
+  const foeName = curMHit ? curMHit.name : '对手';
   if (killed && battle3D && battle3D.active) battle3D.defeat();
-  if (killed && b.isBoss) showBossMood('defeated', '好厉害的小守护者……这关算你赢啦!');
-  else if (hit.weakHit) showBossMood('shock', '唔!你怎么看穿了我的弱点?!');
+  if (killed) showBossMood('defeated', b.isBoss ? '好厉害的小守护者……这关算你赢啦!' : `${foeName}：呜哇，我服了，给你让路！`);
+  else if (hit.weakHit) showBossMood('shock', `${foeName}：唔!你怎么看穿了我的弱点?!`);
   else if (hit.armored) showBossMood('shield', '哼!我的全力护甲挡住了一半威力!');
-  else if (b.combo >= 3 && b.isBoss) showBossMood('dizzy', '哎呀,连击太快了,我有点头晕!');
+  else if (b.combo >= 3) showBossMood('dizzy', `${foeName}：哎呀，${b.combo} 连击太快了，我都头晕啦！`);
+  else showBossMood('hurt', `${foeName}：哎哟！这一招真厉害！`);
   renderFoe({ hit: !killed, defeated: killed });
   renderStatus();
   if (hit.weakHit && hit.armored) setCallout('弱点命中,但被 Boss 护甲减半', 'armor');
@@ -755,6 +775,7 @@ async function onCorrect(given, t) {
     setCallout(b.combo >= 3 ? `${b.combo} 连击爆发! 超厉害!` : cheers[b.asked % cheers.length], 'good');
   }
   if (hit.chase) floatText('追光斩 +2 连击', 'combo', '#hero');
+  if (hit.gold > 0) floatText(`+${hit.gold} 金币`, 'gold', '#hero');
   if (hit.affinity) floatText(hit.affinity.fxName || '学科共鸣!', 'combo', '#foe');
 
   // 2. 状态类事件逐条反馈
@@ -816,7 +837,8 @@ async function onCorrect(given, t) {
     const nextIdx = C.advanceMonster(b);
     if (nextIdx >= 0) {
       const nm = C.activeMonster(b);
-      if (battle3D && battle3D.active && nm) battle3D.setMonster({ regionId: b.region.id, boss: !!nm.boss });
+      if (battle3D && battle3D.active && nm) battle3D.setMonster({ regionId: b.region.id, boss: !!nm.boss, monsterName: nm.name });
+      if (nm) showBossMood('taunt', `${nm.name}登场：轮到我来考考你啦！`);
       renderFoe({ enter: true });
       renderTurn();
       setCallout(`${m.name} 被击败了!`, 'good');
@@ -980,6 +1002,9 @@ async function onWrong(given, t) {
   if (b.attempt === 1) {
     C.resolveFirstWrong(b, s);
     sfx('bump');
+    if (battle3D && battle3D.active) battle3D.bossTaunt();
+    const curMW = C.activeMonster(b);
+    if (curMW) showBossMood('taunt', `${curMW.name}：嘻嘻，差一点点哦，再仔细想想！`);
     renderStatus();
     // 先说一句安抚,再由墨老师按错因追问
     if (b.guess !== null && b.guess !== undefined && Number(given) === b.guess) await talk(say(s, 'star', 'guess_wrong_agree', {}, t));
@@ -1037,7 +1062,8 @@ async function onWrong(given, t) {
         const nextIdx = C.advanceMonster(b);
         if (nextIdx >= 0) {
           const nm = C.activeMonster(b);
-          if (battle3D && battle3D.active && nm) battle3D.setMonster({ regionId: b.region.id, boss: !!nm.boss });
+          if (battle3D && battle3D.active && nm) battle3D.setMonster({ regionId: b.region.id, boss: !!nm.boss, monsterName: nm.name });
+          if (nm) showBossMood('taunt', `${nm.name}登场：下一位挑战者来啦！`);
           renderFoe({ enter: true });
           renderTurn();
         }
@@ -1258,6 +1284,8 @@ function finish(outcome, { retreated = false, timedOut = false } = {}) {
       if (firstClear || res.newStars) {
         const bonus = (firstClear ? 5 : 0) + 2 * res.newStars + (b.isBoss && firstClear ? 15 : 0);
         res.gold += E.addGold(s, bonus, b.isBoss && firstClear ? 'Boss 首次通关' : '关卡通关', t);
+      } else {
+        res.gold += E.addGold(s, 2, '关卡巩固通关', t);
       }
       if (b.isBoss && firstClear) {
         E.addCurrency(s, 'tickets', 2, 'Boss 首次通关', t);

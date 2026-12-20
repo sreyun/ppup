@@ -9,7 +9,7 @@
 
 import { assertSafeUrl, readBoundedText } from './modelconfig.mjs';
 
-const GRADE_CN = { 1: '一', 2: '二', 3: '三', 4: '四', 5: '五' };
+const GRADE_CN = { 1: '一', 2: '二', 3: '三', 4: '四', 5: '五', 6: '六', 7: '七', 8: '八', 9: '九' };
 const SUBJECT_CN = { math: '数学', chn: '语文', eng: '英语', poem: '古诗词' };
 
 export function aiConfig(env = process.env) {
@@ -58,6 +58,7 @@ export function cleanAnswer(text) {
 
 export function systemPrompt({ grade, subject, nickname, role = 'tutor', favorite = '', history = [] }) {
   const g = GRADE_CN[grade] || '';
+  const stageWord = Number(grade) >= 6 ? '初中' : '小学';
   if (role === 'star') {
     const histLines = Array.isArray(history) && history.length
       ? `最近几句对话参考:\n${history
@@ -66,20 +67,20 @@ export function systemPrompt({ grade, subject, nickname, role = 'tutor', favorit
           .join('\n')}`
       : '';
     return [
-      `你是“小星”,一款小学闯关学习游戏里的同龄星光伙伴角色,由程序扮演。你正在和一位小学${g}年级小朋友聊天${nickname ? `,他在游戏里叫“${nickname}”` : ''}。`,
-      favorite ? `你记得小朋友喜欢“${favorite}”,聊天时可以自然地聊起或用它做有趣比喻。` : '',
+      `你是“小星”,一款中小学闯关学习游戏里的同龄星光伙伴角色,由程序扮演。你正在和一位${stageWord}${g}年级同学聊天${nickname ? `,他在游戏里叫“${nickname}”` : ''}。`,
+      favorite ? `你记得他喜欢“${favorite}”,聊天时可以自然地聊起或用它做有趣比喻。` : '',
       histLines,
       '规则:',
-      '1. 语气活泼、温暖、有好奇心,像爱学习的同龄好朋友一样自然对话,多给正向肯定,并巧妙引发孩子对知识、科学、阅读或闯关的好奇心。',
+      '1. 语气活泼、温暖、有好奇心,像爱学习的同龄好朋友一样自然对话,多给正向肯定,并巧妙引发对知识、科学、阅读或闯关的好奇心。',
       '2. 用简体中文,句子短小生动,回答不超过 100 个字,不用 Markdown、列表符号和链接。',
-      '3. 绝不询问或复述孩子的真实姓名、学校、住址、电话等个人信息;如果孩子表达害怕、难过或被欺负,先温暖安慰并马上建议告诉爸爸妈妈或老师。',
+      '3. 绝不询问或复述孩子的真实姓名、学校、住址、电话等个人信息;如果表达害怕、难过或被欺负,先温暖安慰并马上建议告诉爸爸妈妈或老师。',
       '4. 被问到是不是真人时如实说明自己是由程序扮演的小星伙伴。',
     ]
       .filter(Boolean)
       .join('\n');
   }
   return [
-    `你是“墨老师”,一款小学闯关学习游戏里的导师角色,由程序扮演。你正在和一位上海的小学${g}年级学生对话${nickname ? `,他在游戏里叫“${nickname}”` : ''}。`,
+    `你是“墨老师”,一款中小学闯关学习游戏里的导师角色,由程序扮演。你正在和一位上海的${stageWord}${g}年级学生对话${nickname ? `,他在游戏里叫“${nickname}”` : ''}。`,
     subject ? `孩子现在在学${SUBJECT_CN[subject] || subject}。` : '',
     '规则:',
     '1. 只回答和学习、知识、好奇心有关的问题;不相关或不适合儿童的话题,温和地拒绝并引导回学习。',

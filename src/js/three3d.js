@@ -405,12 +405,36 @@ function buildHero3D({ classId = 'sword', gender = 'girl', skin = null, weapon =
   return root;
 }
 
-// ---------------- 5 大区域写实奇幻动物/怪兽 + 传说级 Boss 专属 3D 形态/法宝/阶段星阵 ----------------
-function buildMonster3D({ regionId = 'math', boss = false } = {}) {
+// ---------------- 5 大区域写实奇幻动物/怪兽 + 6 大元素变体 + 传说级 Boss 专属 3D 形态/法宝/阶段星阵 ----------------
+const MOB_ELEMENTS = [
+  { key: 'fire', main: 0xef4444, glow: 0xfb923c, shape: 'octa', spd: 1.55 },
+  { key: 'frost', main: 0x0ea5e9, glow: 0x7dd3fc, shape: 'cone', spd: 1.15 },
+  { key: 'nature', main: 0x10b981, glow: 0x6ee7b7, shape: 'dodeca', spd: 1.3 },
+  { key: 'thunder', main: 0xeab308, glow: 0xfef08a, shape: 'octa', spd: 2.0 },
+  { key: 'astral', main: 0x8b5cf6, glow: 0xd8b4fe, shape: 'sphere', spd: 1.4 },
+  { key: 'lunar', main: 0xec4899, glow: 0xf9a8d4, shape: 'torus', spd: 1.25 },
+];
+
+function monsterElementOf(name, regionId) {
+  const s = String(name || '');
+  if (/焰|火|赤|燃|炽/.test(s)) return MOB_ELEMENTS[0];
+  if (/霜|冰|雪|寒|海|浪/.test(s)) return MOB_ELEMENTS[1];
+  if (/翠|木|竹|花|草|林|鹿/.test(s)) return MOB_ELEMENTS[2];
+  if (/雷|电|风|闪|速|机/.test(s)) return MOB_ELEMENTS[3];
+  if (/星|穹|宇|时|空|算/.test(s)) return MOB_ELEMENTS[4];
+  if (/月|墨|诗|梦|绯|幽/.test(s)) return MOB_ELEMENTS[5];
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  const regOff = { math: 3, chn: 2, eng: 1, poem: 5, ext: 4 }[regionId] || 0;
+  return MOB_ELEMENTS[(h + regOff) % MOB_ELEMENTS.length];
+}
+
+function buildMonster3D({ regionId = 'math', boss = false, monsterName = '' } = {}) {
   const root = new THREE.Group();
   const spinParts = [];
   const orbitParts = [];
-  const scale = boss ? 1.28 : 1.02;
+  const elem = monsterElementOf(monsterName, regionId);
+  const scale = boss ? 1.28 : 0.98 + ((String(monsterName).length % 3) * 0.04);
 
   const palettes = {
     math: { main: 0xd97706, glow: 0xfbbf24 },
@@ -419,7 +443,7 @@ function buildMonster3D({ regionId = 'math', boss = false } = {}) {
     poem: { main: 0x8b5cf6, glow: 0xf9a8d4 },
     ext: { main: 0x9333ea, glow: 0xe879f9 },
   };
-  const pal = palettes[regionId] || palettes.math;
+  const pal = boss ? (palettes[regionId] || palettes.math) : { main: elem.main, glow: elem.glow };
   const pick = MOB_TEX_MAP[regionId] || MOB_TEX_MAP.math;
   const tex = getFeatheredTexture(pick.src, { tint: pick.tint });
 
@@ -443,6 +467,22 @@ function buildMonster3D({ regionId = 'math', boss = false } = {}) {
   ring1.rotation.x = 0.35;
   root.add(ring1);
   spinParts.push(ring1);
+
+  if (!boss) {
+    // 每关普通怪兽也有专属元素 3D 悬浮法器/晶石(6 种形态随怪兽名字区分,绝不千篇一律)
+    const count = 2 + (String(monsterName).length % 2);
+    for (let i = 0; i < count; i++) {
+      let geo;
+      if (elem.shape === 'cone') geo = new THREE.ConeGeometry(0.08, 0.28, 4);
+      else if (elem.shape === 'dodeca') geo = new THREE.DodecahedronGeometry(0.09, 0);
+      else if (elem.shape === 'sphere') geo = new THREE.SphereGeometry(0.085, 10, 10);
+      else if (elem.shape === 'torus') geo = new THREE.TorusGeometry(0.11, 0.028, 6, 16);
+      else geo = new THREE.OctahedronGeometry(0.095, 0);
+      const orb = new THREE.Mesh(geo, i % 2 === 0 ? matGlow : matMain);
+      root.add(orb);
+      orbitParts.push({ obj: orb, rad: 0.96 + (i % 2) * 0.14, y: 1.15 + (i % 2) * 0.12, phase: (i * Math.PI * 2) / count, spd: elem.spd });
+    }
+  }
 
   if (boss) {
     // 按 5 大区域打造截然不同的传说 Boss 专属 3D 法宝与气场
@@ -1071,8 +1111,8 @@ export function mountHome3D(canvas, { ownedIds = [], previewId = null } = {}) {
   };
 }
 
-// ================ 导出 3: 全屏 3D 实时拟真战斗舞台 ================
-export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId, boss } = {}) {
+// ================ 导出 3: 全屏 3D 实时拟真战斗舞台(含双边攻防动作、飞行弹道、斩击弧光、冲击波与护盾穹顶) ================
+export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId, boss, monsterName = '' } = {}) {
   const renderer = createRenderer(canvas);
   if (!renderer) return { active: false, attack() {}, enemyAttack() {}, heal() {}, defeat() {}, flee() {}, bossPhaseChange() {}, bossTaunt() {}, setMonster() {}, destroy() {} };
 
@@ -1113,13 +1153,45 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
   hero.rotation.y = 0.18;
   scene.add(hero);
 
-  let foe = buildMonster3D({ regionId, boss });
+  let foe = buildMonster3D({ regionId, boss, monsterName });
   foe.position.set(2.35, 0, 0);
   foe.rotation.y = -0.18;
   scene.add(foe);
 
+  // 3D 动态战斗特效件: 英雄能量斩击弧 / 飞行法球弹道 / 命中冲击波环 / 英雄护盾穹顶 / 治疗光环
+  const slashMat = new THREE.MeshBasicMaterial({ color: 0xffd43b, transparent: true, opacity: 0, side: THREE.DoubleSide });
+  const slashArc = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.085, 8, 28, Math.PI * 0.95), slashMat);
+  slashArc.position.set(1.6, 1.25, 0.35);
+  slashArc.visible = false;
+  scene.add(slashArc);
+
+  const projMat = new THREE.MeshBasicMaterial({ color: 0xffd43b, transparent: true, opacity: 0 });
+  const projMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 1), projMat);
+  projMesh.visible = false;
+  scene.add(projMesh);
+
+  const waveMat = new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0, side: THREE.DoubleSide });
+  const shockWave = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.55, 32), waveMat);
+  shockWave.position.set(2.35, 1.15, 0.25);
+  shockWave.visible = false;
+  scene.add(shockWave);
+
+  const shieldMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, wireframe: true });
+  const shieldDome = new THREE.Mesh(new THREE.IcosahedronGeometry(1.32, 1), shieldMat);
+  shieldDome.position.set(-2.35, 1.12, 0.1);
+  shieldDome.visible = false;
+  scene.add(shieldDome);
+
+  const healMat = new THREE.MeshBasicMaterial({ color: 0x51cf66, transparent: true, opacity: 0, side: THREE.DoubleSide });
+  const healHalo = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.06, 8, 32), healMat);
+  healHalo.rotation.x = Math.PI / 2;
+  healHalo.position.set(-2.35, 0.2, 0);
+  healHalo.visible = false;
+  scene.add(healHalo);
+
   const sparks = createSparkPool(scene);
   let heroAnim = 0;
+  let heroHurtAnim = 0;
   let foeHitAnim = 0;
   let foeHitWeak = false;
   let foeAtkAnim = 0;
@@ -1130,6 +1202,12 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
   let foeExitProg = 0;
   let camShake = 0;
   let baseCamZ = 7.6;
+  let slashAnim = 0;
+  let projAnim = 0;
+  let projDir = 1;
+  let waveAnim = 0;
+  let shieldAnim = 0;
+  let healAnim = 0;
 
   function resize() {
     if (!canvas.isConnected) return;
@@ -1167,15 +1245,80 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
     }
 
     if (heroAnim > 0) {
-      heroAnim = Math.max(0, heroAnim - dt * 2.2);
-      const s = Math.sin(heroAnim * Math.PI);
-      hero.position.x = -2.35 + s * 2.4;
-      hero.userData.rightArm.rotation.x = -s * 1.55;
-      hero.userData.rightArm.position.z = 0.24 + s * 0.45;
+      heroAnim = Math.max(0, heroAnim - dt * 2.1);
+      const p = 1 - heroAnim;
+      const lunge = Math.sin(p * Math.PI);
+      hero.position.x = -2.35 + lunge * 2.55;
+      hero.position.y = Math.sin(p * Math.PI) * 0.24;
+      hero.rotation.z = -lunge * 0.14;
+      hero.userData.rightArm.rotation.x = -lunge * 1.75;
+      hero.userData.rightArm.position.z = 0.24 + lunge * 0.52;
+    } else if (heroHurtAnim > 0) {
+      heroHurtAnim = Math.max(0, heroHurtAnim - dt * 2.6);
+      const s = Math.sin(heroHurtAnim * Math.PI);
+      hero.position.x = -2.35 - s * 0.55;
+      hero.rotation.z = s * 0.18;
+      if (hero.userData.charMat) hero.userData.charMat.color.setRGB(1, 1 - s * 0.45, 1 - s * 0.45);
     } else {
       hero.position.x += (-2.35 - hero.position.x) * Math.min(1, dt * 8);
+      hero.position.y += (0 - hero.position.y) * Math.min(1, dt * 8);
+      hero.rotation.z += (0 - hero.rotation.z) * Math.min(1, dt * 8);
       hero.userData.rightArm.rotation.x = Math.sin(t * 2.1) * 0.08;
       hero.userData.rightArm.position.z = 0.24;
+      if (hero.userData.charMat) hero.userData.charMat.color.setRGB(1, 1, 1);
+    }
+
+    // 3D 弹道、斩击弧光、冲击波、护盾穹顶与治疗光环逐帧驱动
+    if (projAnim > 0) {
+      projAnim = Math.max(0, projAnim - dt * 3.6);
+      const p = 1 - projAnim;
+      projMesh.visible = true;
+      projMesh.position.set(projDir > 0 ? -1.4 + p * 3.7 : 1.7 - p * 3.9, 1.2 + Math.sin(p * Math.PI) * 0.42, 0.35);
+      projMesh.rotation.x += dt * 10;
+      projMesh.rotation.y += dt * 12;
+      projMesh.scale.setScalar(0.85 + Math.sin(p * Math.PI) * 0.5);
+      projMat.opacity = Math.sin(p * Math.PI) * 0.95;
+    } else {
+      projMesh.visible = false;
+    }
+    if (slashAnim > 0) {
+      slashAnim = Math.max(0, slashAnim - dt * 3.2);
+      const p = 1 - slashAnim;
+      slashArc.visible = true;
+      slashArc.rotation.z = -1.2 + p * 2.6;
+      slashArc.scale.setScalar(0.8 + p * 0.75);
+      slashMat.opacity = (1 - p) * 0.92;
+    } else {
+      slashArc.visible = false;
+    }
+    if (waveAnim > 0) {
+      waveAnim = Math.max(0, waveAnim - dt * 2.6);
+      const p = 1 - waveAnim;
+      shockWave.visible = true;
+      shockWave.scale.setScalar(0.6 + p * 3.2);
+      waveMat.opacity = (1 - p) * 0.85;
+    } else {
+      shockWave.visible = false;
+    }
+    if (shieldAnim > 0) {
+      shieldAnim = Math.max(0, shieldAnim - dt * 1.9);
+      const s = Math.sin(shieldAnim * Math.PI);
+      shieldDome.visible = true;
+      shieldDome.rotation.y += dt * 2.4;
+      shieldDome.scale.setScalar(0.92 + s * 0.16);
+      shieldMat.opacity = s * 0.75;
+    } else {
+      shieldDome.visible = false;
+    }
+    if (healAnim > 0) {
+      healAnim = Math.max(0, healAnim - dt * 1.5);
+      const p = 1 - healAnim;
+      healHalo.visible = true;
+      healHalo.position.y = 0.15 + p * 2.25;
+      healHalo.rotation.z += dt * 4;
+      healMat.opacity = Math.sin(p * Math.PI) * 0.9;
+    } else {
+      healHalo.visible = false;
     }
 
     if (foe) {
@@ -1264,13 +1407,21 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
     active: true,
     destroy,
     attack({ color, crit = false } = {}) {
+      const fx = color || hero.userData.fxColor || '#ffd43b';
       heroAnim = 1.0;
       foeHitWeak = !!crit;
+      projDir = 1;
+      projAnim = 1.0;
+      projMat.color.set(fx);
+      slashMat.color.set(crit ? '#ffe066' : fx);
+      waveMat.color.set(crit ? '#ffd43b' : fx);
       setTimeout(() => {
         if (dead) return;
         foeHitAnim = 1.0;
-        camShake = crit ? 1.0 : 0.55;
-        sparks.burst(new THREE.Vector3(2.2, 1.15, 0.2), color || hero.userData.fxColor, crit ? 48 : 30);
+        slashAnim = 1.0;
+        waveAnim = 1.0;
+        camShake = crit ? 1.15 : 0.62;
+        sparks.burst(new THREE.Vector3(2.2, 1.18, 0.2), fx, crit ? 52 : 34);
       }, 170);
     },
     bossPhaseChange(phase = 2) {
@@ -1283,33 +1434,46 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
         foe.userData.matGlow.emissive.set(pCol);
       }
       foeRing.material.color.set(pCol);
+      waveMat.color.set(pCol);
+      waveAnim = 1.0;
       sparks.burst(new THREE.Vector3(2.35, 1.3, 0.2), pCol, 48);
     },
     bossTaunt() {
       foeTauntAnim = 1.0;
-      sparks.burst(new THREE.Vector3(2.35, 1.4, 0.2), '#ffd43b', 20);
+      sparks.burst(new THREE.Vector3(2.35, 1.4, 0.2), '#ffd43b', 22);
     },
     enemyAttack({ blocked = false } = {}) {
       foeAtkAnim = 1.0;
+      projDir = -1;
+      projAnim = 1.0;
+      projMat.color.set(blocked ? '#38bdf8' : '#ff4d4f');
       setTimeout(() => {
         if (dead) return;
-        camShake = blocked ? 0.35 : 0.85;
-        sparks.burst(new THREE.Vector3(-2.2, 1.1, 0.2), blocked ? '#74c0fc' : '#ff6b6b', 32);
+        if (blocked) {
+          shieldAnim = 1.0;
+        } else {
+          heroHurtAnim = 1.0;
+        }
+        camShake = blocked ? 0.38 : 0.92;
+        sparks.burst(new THREE.Vector3(-2.2, 1.1, 0.2), blocked ? '#74c0fc' : '#ff6b6b', 36);
       }, 190);
     },
     heal() {
-      sparks.burst(new THREE.Vector3(-2.35, 1.1, 0.2), '#51cf66', 32);
+      healAnim = 1.0;
+      sparks.burst(new THREE.Vector3(-2.35, 1.1, 0.2), '#51cf66', 34);
     },
     defeat() {
       foeExitMode = 'defeat';
       foeExitProg = 0;
-      sparks.burst(new THREE.Vector3(2.35, 1.2, 0.2), '#ffd43b', 44);
+      waveMat.color.set('#ffd43b');
+      waveAnim = 1.0;
+      sparks.burst(new THREE.Vector3(2.35, 1.2, 0.2), '#ffd43b', 48);
     },
     flee() {
       foeExitMode = 'flee';
       foeExitProg = 0;
     },
-    setMonster({ regionId: nextReg, boss: nextBoss } = {}) {
+    setMonster({ regionId: nextReg, boss: nextBoss, monsterName: nextName = '' } = {}) {
       if (dead) return;
       if (foe) {
         scene.remove(foe);
@@ -1317,10 +1481,11 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
       }
       foeExitMode = '';
       foeExitProg = 0;
-      foe = buildMonster3D({ regionId: nextReg || regionId, boss: !!nextBoss });
+      foe = buildMonster3D({ regionId: nextReg || regionId, boss: !!nextBoss, monsterName: nextName });
       foe.position.set(2.35, 0, 0);
       foe.rotation.y = -0.18;
       scene.add(foe);
+      foeTauntAnim = 0.85;
     },
   };
 }

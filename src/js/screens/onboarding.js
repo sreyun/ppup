@@ -101,7 +101,7 @@ function render() {
     );
   } else if (s === 1) {
     const suggested = termByDate(new Date(now()));
-    const tiles = SUPPORTED_GRADES.map((g) => {
+    const buildTile = (g) => {
       const terms = termsOf(g);
       const c = gradeContent(g, terms.includes(suggested) ? suggested : terms[0]);
       const subjects = c.REGIONS.map((r) => r.subject).join(' · ');
@@ -111,15 +111,19 @@ function render() {
       const btns = ordered
         .map((t) => `<button class="btn ${t === ordered[0] ? 'primary' : 'secondary'} sm" data-act="grade" data-g="${g}" data-t="${t}">${t}学期${t === suggested && terms.length > 1 ? '(推荐)' : ''}</button>`)
         .join('');
-      return `<div class="grade-tile"><span class="grade-num">${g}</span><b>${c.label}</b><span class="muted">${subjects}</span><span class="small muted">${kps} 个知识点 · ${total} 个关卡</span><span class="term-btns">${btns}</span></div>`;
-    }).join('');
+      return `<div class="grade-tile ${g >= 6 ? 'junior' : ''}"><span class="grade-num">${g}</span><b>${c.label}</b><span class="muted">${subjects}</span><span class="small muted">${kps} 个知识点 · ${total} 个关卡</span><span class="term-btns">${btns}</span></div>`;
+    };
+    const primaryTiles = SUPPORTED_GRADES.filter((g) => g <= 5).map(buildTile).join('');
+    const juniorTiles = SUPPORTED_GRADES.filter((g) => g >= 6).map(buildTile).join('');
     mount(
       shell(
         1,
         `<div class="theater-card wide">
           <h1>选择你的星光列车车票</h1>
-          <p class="lead">每个年级都严格对应上海小学教材单元,并内置数学思维拔尖与课外拓展阅读专属关卡。</p>
-          <div class="grade-grid">${tiles}</div>
+          <p class="lead">覆盖上海小学一至五年级与初中六至九年级（共 18 学期），内置数理思维拔尖、名著精读与跨级先修关卡。</p>
+          <div class="grade-section-hd"><span class="tag accent">小学阶段</span><b>一至五年级 · 启蒙与思维筑基</b></div>
+          <div class="grade-grid">${primaryTiles}</div>
+          ${juniorTiles ? `<div class="grade-section-hd" style="margin-top:16px"><span class="tag violet">初中阶段</span><b>六至九年级 · 进阶与中考冲刺</b></div><div class="grade-grid">${juniorTiles}</div>` : ''}
           ${!ob.addChild ? '<div class="btns"><button class="btn ghost" data-act="prev">上一步</button></div>' : ''}
         </div>`,
       ),

@@ -586,7 +586,7 @@ export async function startServer({ root, dataDir, port = 0, host = '127.0.0.1',
       if (!limits.leaderboard.take(clientIp(req), now())) throw new HttpError(429, 'rate_limited', '刷新太频繁啦,稍等一下再看榜单');
       const u = new URL(req.url, 'http://x');
       const g = Number(u.searchParams.get('grade')) || 0;
-      const list = await buildLeaderboard(g >= 1 && g <= 5 ? g : 0, now());
+      const list = await buildLeaderboard(g >= 1 && g <= 9 ? g : 0, now());
       return { leaderboard: list, grade: g, onlinePlayers: list.filter((x) => x.online).length };
     },
 

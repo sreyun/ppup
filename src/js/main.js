@@ -45,7 +45,8 @@ function tick() {
     // 战斗中不打断:答完当前这道题再收尾
     if (!ctx.battle) go('closing', 'time');
   }
-  if (ses.sinceBreak >= 15 * MINUTE_MS && !ses.timeUp) {
+  const eyeMin = Math.max(2, Number(s.settings.eyeBreakMinutes) || 15);
+  if (ses.sinceBreak >= eyeMin * MINUTE_MS && !ses.timeUp) {
     ses.sinceBreak = 0;
     eyeBreak();
   }
