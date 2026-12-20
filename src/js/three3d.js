@@ -1187,32 +1187,32 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, auraColor
   foe.rotation.y = -0.18;
   scene.add(foe);
 
-  // 3D 动态战斗特效件: 英雄能量斩击弧 / 飞行法球弹道 / 命中冲击波环 / 英雄护盾穹顶 / 治疗与技能光环
+  // 3D 动态战斗特效件(放大并强化发光可见度): 英雄能量斩击弧 / 飞行法球弹道 / 命中冲击波环 / 英雄护盾穹顶 / 治疗与技能光环
   const slashMat = new THREE.MeshBasicMaterial({ color: heroAuraHex, transparent: true, opacity: 0, side: THREE.DoubleSide });
-  const slashArc = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.085, 8, 28, Math.PI * 0.95), slashMat);
-  slashArc.position.set(1.6, 1.25, 0.35);
+  const slashArc = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.14, 10, 32, Math.PI * 1.1), slashMat);
+  slashArc.position.set(1.75, 1.25, 0.45);
   slashArc.visible = false;
   scene.add(slashArc);
 
   const projMat = new THREE.MeshBasicMaterial({ color: heroAuraHex, transparent: true, opacity: 0 });
-  const projMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 1), projMat);
+  const projMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 1), projMat);
   projMesh.visible = false;
   scene.add(projMesh);
 
   const waveMat = new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0, side: THREE.DoubleSide });
-  const shockWave = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.55, 32), waveMat);
-  shockWave.position.set(2.35, 1.15, 0.25);
+  const shockWave = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.72, 36), waveMat);
+  shockWave.position.set(2.35, 1.18, 0.32);
   shockWave.visible = false;
   scene.add(shockWave);
 
   const shieldMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, wireframe: true });
-  const shieldDome = new THREE.Mesh(new THREE.IcosahedronGeometry(1.32, 1), shieldMat);
-  shieldDome.position.set(-2.35, 1.12, 0.1);
+  const shieldDome = new THREE.Mesh(new THREE.IcosahedronGeometry(1.48, 1), shieldMat);
+  shieldDome.position.set(-2.35, 1.12, 0.15);
   shieldDome.visible = false;
   scene.add(shieldDome);
 
   const healMat = new THREE.MeshBasicMaterial({ color: 0x51cf66, transparent: true, opacity: 0, side: THREE.DoubleSide });
-  const healHalo = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.06, 8, 32), healMat);
+  const healHalo = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.09, 10, 36), healMat);
   healHalo.rotation.x = Math.PI / 2;
   healHalo.position.set(-2.35, 0.2, 0);
   healHalo.visible = false;
@@ -1327,55 +1327,55 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, auraColor
       if (hero.userData.charMat) hero.userData.charMat.color.setRGB(1, 1, 1);
     }
 
-    // 3D 弹道、斩击弧光、冲击波、护盾穹顶与治疗光环逐帧驱动
+    // 3D 弹道、斩击弧光、冲击波、护盾穹顶与治疗光环逐帧驱动(拉长持续时间让出招更清晰震撼)
     if (projAnim > 0) {
-      projAnim = Math.max(0, projAnim - dt * 3.6);
+      projAnim = Math.max(0, projAnim - dt * 2.4);
       const p = 1 - projAnim;
       projMesh.visible = true;
-      projMesh.position.set(projDir > 0 ? -1.4 + p * 3.7 : 1.7 - p * 3.9, 1.2 + Math.sin(p * Math.PI) * 0.42, 0.35);
+      projMesh.position.set(projDir > 0 ? -1.4 + p * 3.7 : 1.7 - p * 3.9, 1.2 + Math.sin(p * Math.PI) * 0.52, 0.42);
       projMesh.rotation.x += dt * 10;
       projMesh.rotation.y += dt * 12;
-      projMesh.scale.setScalar(0.85 + Math.sin(p * Math.PI) * 0.5);
-      projMat.opacity = Math.sin(p * Math.PI) * 0.95;
+      projMesh.scale.setScalar(1.0 + Math.sin(p * Math.PI) * 0.65);
+      projMat.opacity = Math.sin(p * Math.PI) * 0.98;
     } else {
       projMesh.visible = false;
     }
     if (slashAnim > 0) {
-      slashAnim = Math.max(0, slashAnim - dt * 3.2);
+      slashAnim = Math.max(0, slashAnim - dt * 2.1);
       const p = 1 - slashAnim;
       slashArc.visible = true;
-      slashArc.rotation.z = -1.2 + p * 2.6;
-      slashArc.scale.setScalar(0.8 + p * 0.75);
-      slashMat.opacity = (1 - p) * 0.92;
+      slashArc.rotation.z = -1.3 + p * 2.8;
+      slashArc.scale.setScalar(0.9 + p * 0.9);
+      slashMat.opacity = (1 - p) * 0.96;
     } else {
       slashArc.visible = false;
     }
     if (waveAnim > 0) {
-      waveAnim = Math.max(0, waveAnim - dt * 2.6);
+      waveAnim = Math.max(0, waveAnim - dt * 1.8);
       const p = 1 - waveAnim;
       shockWave.visible = true;
-      shockWave.scale.setScalar(0.6 + p * 3.2);
-      waveMat.opacity = (1 - p) * 0.85;
+      shockWave.scale.setScalar(0.7 + p * 3.8);
+      waveMat.opacity = (1 - p) * 0.92;
     } else {
       shockWave.visible = false;
     }
     if (shieldAnim > 0) {
-      shieldAnim = Math.max(0, shieldAnim - dt * 1.9);
+      shieldAnim = Math.max(0, shieldAnim - dt * 1.4);
       const s = Math.sin(shieldAnim * Math.PI);
       shieldDome.visible = true;
-      shieldDome.rotation.y += dt * 2.4;
-      shieldDome.scale.setScalar(0.92 + s * 0.16);
-      shieldMat.opacity = s * 0.75;
+      shieldDome.rotation.y += dt * 2.6;
+      shieldDome.scale.setScalar(0.95 + s * 0.22);
+      shieldMat.opacity = s * 0.85;
     } else {
       shieldDome.visible = false;
     }
     if (healAnim > 0) {
-      healAnim = Math.max(0, healAnim - dt * 1.5);
+      healAnim = Math.max(0, healAnim - dt * 1.2);
       const p = 1 - healAnim;
       healHalo.visible = true;
-      healHalo.position.y = 0.15 + p * 2.25;
-      healHalo.rotation.z += dt * 4;
-      healMat.opacity = Math.sin(p * Math.PI) * 0.9;
+      healHalo.position.y = 0.15 + p * 2.35;
+      healHalo.rotation.z += dt * 4.5;
+      healMat.opacity = Math.sin(p * Math.PI) * 0.95;
     } else {
       healHalo.visible = false;
     }

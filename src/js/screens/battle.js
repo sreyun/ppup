@@ -125,16 +125,23 @@ function start(stageId, reviewEntry) {
   frame();
   const lore = !reviewEntry && REGION_INTRO[b.region.id];
   if (lore) setCallout(lore, b.isBoss ? 'phase' : 'good');
-  if (b.isBoss) {
-    setTimeout(() => {
-      if (!alive(b)) return;
+  setTimeout(() => {
+    if (!alive(b)) return;
+    if (b.isBoss) {
+      sfx('boss_roar');
       showBossMood('taunt', BOSS_TAUNTS[b.region.id] || '来吧,小守护者,接受我的考验!');
-      if (battle3D && battle3D.active) {
+    } else {
+      const firstMob = C.activeMonster(b);
+      sfx('mob_growl');
+      if (firstMob) showBossMood('taunt', `${firstMob.name}：吼呜！想要过关，先答对我的题！`);
+    }
+    showHeroMood('ready', `${E.heroNameOf(s)}：${HERO_CHEER_LINES[0]}`);
+    if (battle3D && battle3D.active) {
       battle3D.bossTaunt();
+      battle3D.cheer();
       battle3D.setCombo(b.combo);
     }
-    }, 450);
-  }
+  }, 360);
   const open = b.isBoss
     ? say(s, 'tutor', 'boss_intro', { kp: kpName(b.weakAll[0] || b.stage.kps[0]) }, t)
     : reviewEntry
@@ -232,11 +239,8 @@ function frame() {
         const b2 = ctx.battle;
         const m2 = b2 && C.activeMonster(b2);
         if (!m2 || m2.hp <= 0 || m2.fled) return;
-        sfx('bump');
-        if (battle3D && battle3D.active) {
-      battle3D.bossTaunt();
-      battle3D.setCombo(b.combo);
-    }
+        sfx(m2.boss ? 'boss_roar' : 'mob_taunt');
+        if (battle3D && battle3D.active) battle3D.bossTaunt();
         showBossMood('taunt', `${m2.name}：${MOB_POKE_LINES[Math.floor(Math.random() * MOB_POKE_LINES.length)]}`);
       },
       cheer: () => {
@@ -796,34 +800,36 @@ async function onCorrect(given, t) {
   const m = C.activeMonster(b);
   const killed = events.includes('monster_defeated');
 
-  // 1. 立即播放答对正向音效 + 收起题目弹窗全屏演出英雄出招与血条变化
-  sfx(b.combo >= 3 && b.combo % 3 === 0 ? 'combo' : 'correct');
-  setQuestionOpen(false);
-  await playAttack(hit);
-  if (!alive(b)) return;
+  // 1. 立即播放答对正向音效 + 英雄出招表情 + 收起题目弹窗全屏演出双边 3D 动作与特效
   const curMHit = C.activeMonster(b);
   const foeName = curMHit ? curMHit.name : '对手';
   const heroNm = E.heroNameOf(s);
+  sfx(b.combo >= 3 && b.combo % 3 === 0 ? 'combo' : 'correct');
+  showHeroMood(hit.weakHit ? 'crit' : b.combo >= 3 ? 'combo' : 'attack', hit.weakHit ? `${heroNm}：看穿弱点了！破防暴击！` : b.combo >= 3 ? `${heroNm}：${b.combo} 连击全开！` : `${heroNm}：看招！精准出击！`);
+  setQuestionOpen(false);
+  await playAttack(hit);
+  if (!alive(b)) return;
   if (battle3D && battle3D.active) battle3D.setCombo(b.combo);
   if (killed && battle3D && battle3D.active) {
     battle3D.defeat();
     battle3D.victory();
   }
   if (killed) {
+    sfx('mob_defeat');
     showBossMood('defeated', b.isBoss ? '好厉害的小守护者……这关算你赢啦!' : `${foeName}：呜哇，我服了，给你让路！`);
     showHeroMood('victory', `${heroNm}：耶！成功击退 ${foeName}！`);
   } else if (hit.weakHit) {
+    sfx(b.isBoss ? 'boss_hurt' : 'mob_hurt');
     showBossMood('shock', `${foeName}：唔!你怎么看穿了我的弱点?!`);
-    showHeroMood('crit', `${heroNm}：看穿弱点了！接我这一记暴击！`);
   } else if (hit.armored) {
+    sfx('boss_roar');
     showBossMood('shield', '哼!我的全力护甲挡住了一半威力!');
-    showHeroMood('attack', `${heroNm}：护甲再厚也挡不住我！`);
   } else if (b.combo >= 3) {
+    sfx(b.isBoss ? 'boss_hurt' : 'mob_hurt');
     showBossMood('dizzy', `${foeName}：哎呀，${b.combo} 连击太快了，我都头晕啦！`);
-    showHeroMood('combo', `${heroNm}：${b.combo} 连击全开！势不可挡！`);
   } else {
+    sfx(b.isBoss ? 'boss_hurt' : 'mob_hurt');
     showBossMood('hurt', `${foeName}：哎哟！这一招真厉害！`);
-    showHeroMood('attack', `${heroNm}：稳稳命中！思路越来越清晰啦！`);
   }
   renderFoe({ hit: !killed, defeated: killed });
   renderStatus();
@@ -899,13 +905,16 @@ async function onCorrect(given, t) {
     if (nextIdx >= 0) {
       const nm = C.activeMonster(b);
       if (battle3D && battle3D.active && nm) battle3D.setMonster({ regionId: b.region.id, boss: !!nm.boss, monsterName: nm.name });
-      if (nm) showBossMood('taunt', `${nm.name}登场：轮到我来考考你啦！`);
+      if (nm) {
+        sfx(nm.boss ? 'boss_roar' : 'mob_growl');
+        showBossMood('taunt', `${nm.name}登场：吼呜！轮到我来考考你啦！`);
+      }
       renderFoe({ enter: true });
       renderTurn();
       setCallout(`${m.name} 被击败了!`, 'good');
     }
   }
-  await sleep(180);
+  await sleep(420);
   if (alive(b)) next();
 }
 
@@ -1002,12 +1011,13 @@ async function playAttack(hit) {
     void foeArt.offsetWidth;
     foeArt.classList.add('hit');
   }
-  await sleep(150);
+  await sleep(460);
 }
 
 async function playPhaseBanner(phase, b) {
   const info = C.BOSS_PHASE_INFO[phase];
   const el = document.getElementById('phaseBanner');
+  sfx('boss_rage');
   sfx('phase');
   if (battle3D && battle3D.active) battle3D.bossPhaseChange(phase);
   showBossMood(phase >= 3 ? 'rage' : 'taunt', phase >= 3 ? '哼!全力护甲开启,可别大意了!' : '有点本事!双弱点星阵,展开!');
@@ -1062,7 +1072,7 @@ async function onWrong(given, t) {
   const q = b.q;
   if (b.attempt === 1) {
     C.resolveFirstWrong(b, s);
-    sfx('bump');
+    sfx(b.isBoss ? 'boss_roar' : 'mob_taunt');
     if (battle3D && battle3D.active) {
       battle3D.bossTaunt();
       battle3D.setCombo(b.combo);
@@ -1109,6 +1119,8 @@ async function onWrong(given, t) {
   await tutorSay(compose('tutor', 'wrong_second', `${q.hints[1]}${q.hints[2]}`));
   if (!alive(b)) return;
   if (!m.boss) {
+    sfx('mob_flee');
+    showBossMood('flee', `${m.name}：溜啦溜啦！改天我还会回来考你的！`);
     if (battle3D && battle3D.active) battle3D.flee();
     renderFoe({ fled: true });
     if (!b.review) await talk(say(s, 'star', 'flee', {}, t));
@@ -1152,10 +1164,12 @@ async function playEnemyAttack(block) {
   const arena = document.getElementById('arena');
   const foeArt = document.querySelector('.foe-art');
   const hero = document.getElementById('hero');
-  if (block === 'hurt') sfx('enemy');
+  if (block === 'hurt') sfx(b && b.isBoss ? 'boss_roar' : 'mob_growl');
+  else sfx('block');
   if (battle3D && battle3D.active) battle3D.enemyAttack({ blocked: block !== 'hurt' });
-  if (b && b.isBoss) {
-    showBossMood(block === 'hurt' ? 'taunt' : 'shock', block === 'hurt' ? '接我这招!看你能不能稳住!' : '什么?!居然被护盾完全挡下了!');
+  const atkMob = b && C.activeMonster(b);
+  if (atkMob) {
+    showBossMood(block === 'hurt' ? 'taunt' : 'shock', block === 'hurt' ? `${atkMob.name}：接我这招！看你能不能稳住！` : `${atkMob.name}：什么？！居然被护盾完全挡下了！`);
   }
   if (foeArt) {
     foeArt.classList.remove('lash');

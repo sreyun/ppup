@@ -3352,12 +3352,12 @@ body.band-low .passage-body { font-size: 18px; line-height: 1.95; }
   }
 }
 
-/* v2.8 Boss 实时动态表情与互动台词气泡 */
+/* v2.8 / v3.2 怪物与 Boss 实时动态表情与互动台词气泡(层级高于答题弹窗,绝不被遮挡) */
 .boss-mood-bubble {
   position: absolute;
-  top: 112px;
-  right: 22px;
-  z-index: 14;
+  top: 74px;
+  right: 18px;
+  z-index: 28;
   max-width: min(300px, 68vw);
   display: flex;
   align-items: center;
@@ -3584,12 +3584,12 @@ body.band-low .passage-body { font-size: 18px; line-height: 1.95; }
   transform: translateY(-1px);
 }
 
-/* 左侧英雄实时动态表情与互动台词气泡(与右侧 boss-mood-bubble 对称呼应) */
+/* 左侧英雄实时动态表情与互动台词气泡(与右侧 boss-mood-bubble 对称呼应,层级 28 绝不被答题弹窗遮挡) */
 .hero-mood-bubble {
   position: absolute;
-  top: 112px;
-  left: 22px;
-  z-index: 14;
+  top: 74px;
+  left: 18px;
+  z-index: 28;
   display: flex;
   align-items: center;
   gap: 10px;

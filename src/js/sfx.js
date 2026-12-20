@@ -154,6 +154,53 @@ export function sfx(name) {
       noise({ dur: 0.4, vol: 0.18, hp: 200, lp: 1200 });
       [392, 466, 587].forEach((f, i) => tone({ freq: f, type: 'triangle', dur: 0.3, vol: 0.09, delay: 0.1 + i * 0.09 }));
       break;
+    // 坏兽与 Boss 专属合成叫声/吼叫/受击/狂暴/逃跑音效
+    case 'mob_growl':
+      // 普通坏兽登场低吼 + 俏皮呼噜声
+      tone({ freq: 195, to: 125, type: 'sawtooth', dur: 0.24, vol: 0.16 });
+      tone({ freq: 290, to: 170, type: 'triangle', dur: 0.18, vol: 0.11, delay: 0.05 });
+      noise({ dur: 0.2, vol: 0.14, hp: 160, lp: 900 });
+      break;
+    case 'boss_roar':
+      // 传说 Boss 登场震慑咆哮(低频震颤 + 金属号角感)
+      tone({ freq: 92, to: 48, type: 'sawtooth', dur: 0.62, vol: 0.22 });
+      tone({ freq: 138, to: 72, type: 'square', dur: 0.52, vol: 0.12, delay: 0.04 });
+      noise({ dur: 0.52, vol: 0.22, hp: 120, lp: 1100, delay: 0.03 });
+      tone({ freq: 220, to: 110, type: 'sawtooth', dur: 0.38, vol: 0.1, delay: 0.14 });
+      break;
+    case 'mob_hurt':
+      // 坏兽吃痛惨叫(高频急降呜咽)
+      tone({ freq: 520, to: 190, type: 'sawtooth', dur: 0.2, vol: 0.14 });
+      tone({ freq: 340, to: 140, type: 'triangle', dur: 0.16, vol: 0.12, delay: 0.04 });
+      break;
+    case 'boss_hurt':
+      // Boss 受创闷吼(沉重低音颤抖)
+      tone({ freq: 155, to: 68, type: 'sawtooth', dur: 0.34, vol: 0.2 });
+      noise({ dur: 0.22, vol: 0.18, hp: 90, lp: 700 });
+      break;
+    case 'mob_taunt':
+      // 坏兽得意挑衅/被戳咯咯叫
+      tone({ freq: 320, to: 490, type: 'triangle', dur: 0.1, vol: 0.14 });
+      tone({ freq: 440, to: 620, type: 'triangle', dur: 0.12, vol: 0.14, delay: 0.11 });
+      break;
+    case 'boss_rage':
+      // Boss 狂暴换阶段怒吼
+      tone({ freq: 78, to: 168, type: 'sawtooth', dur: 0.42, vol: 0.22 });
+      tone({ freq: 168, to: 58, type: 'sawtooth', dur: 0.48, vol: 0.2, delay: 0.38 });
+      noise({ dur: 0.58, vol: 0.24, hp: 180, lp: 1800, delay: 0.08 });
+      break;
+    case 'mob_flee':
+      // 坏兽慌张溜走嗖嗖声
+      tone({ freq: 420, to: 980, type: 'sine', dur: 0.16, vol: 0.14 });
+      tone({ freq: 620, to: 1320, type: 'triangle', dur: 0.18, vol: 0.12, delay: 0.12 });
+      noise({ dur: 0.2, vol: 0.14, hp: 800, lp: 4200, delay: 0.08 });
+      break;
+    case 'mob_defeat':
+      // 坏兽/Boss 战败消散哀鸣
+      tone({ freq: 460, to: 96, type: 'sawtooth', dur: 0.45, vol: 0.17 });
+      tone({ freq: 240, to: 62, type: 'triangle', dur: 0.42, vol: 0.14, delay: 0.08 });
+      noise({ dur: 0.32, vol: 0.22, hp: 140, lp: 1200 });
+      break;
     case 'defeat':
       noise({ dur: 0.3, vol: 0.26, hp: 100, lp: 700 });
       tone({ freq: 330, to: 82, type: 'triangle', dur: 0.36, vol: 0.16 });
