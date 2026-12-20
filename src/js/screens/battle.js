@@ -24,6 +24,34 @@ const REGION_INTRO = {
   poem: '明月照亮诗仙阁,听,古诗里的画卷正在缓缓展开。',
   ext: '欢迎登上星光试炼塔!这里是数学拔尖与跨科探究的荣耀之巅!',
 };
+const BOSS_TAUNTS = {
+  math: '咔嗒咔嗒!你能算破我的齿轮星阵吗?',
+  chn: '墨香起舞!看你能不能读懂我的千卷诗书!',
+  eng: 'Welcome aboard! 敢接受风暴船长的英语挑战吗?',
+  poem: '月下飞花,敢与本尊对诗三百回合?',
+  ext: '星穹试炼开启!让我看看你跨学科的真正实力!',
+};
+const BOSS_MOOD_META = {
+  taunt: { ico: '😏', label: '得意挑衅', cls: 'mood-taunt' },
+  shock: { ico: '😱', label: '弱点受惊', cls: 'mood-shock' },
+  rage: { ico: '🔥', label: '狂暴觉醒', cls: 'mood-rage' },
+  shield: { ico: '🛡️', label: '护甲展开', cls: 'mood-shield' },
+  dizzy: { ico: '😵', label: '头晕目眩', cls: 'mood-dizzy' },
+  defeated: { ico: '🏳️', label: '心服口服', cls: 'mood-defeated' },
+};
+
+let bossMoodTimer = null;
+function showBossMood(mood, text) {
+  const el = document.getElementById('bossMood');
+  if (!el) return;
+  const meta = BOSS_MOOD_META[mood] || BOSS_MOOD_META.taunt;
+  el.className = `boss-mood-bubble show ${meta.cls}`;
+  el.innerHTML = `<span class="bm-ico">${meta.ico}</span><span class="bm-body"><em>${meta.label}</em><b>${esc(text)}</b></span>`;
+  clearTimeout(bossMoodTimer);
+  bossMoodTimer = setTimeout(() => {
+    if (el.isConnected) el.classList.remove('show');
+  }, 2600);
+}
 
 const alive = (b) => ctx.battle === b && ctx.screen === 'battle';
 let battleVfx = null;
@@ -58,6 +86,13 @@ function start(stageId, reviewEntry) {
   frame();
   const lore = !reviewEntry && REGION_INTRO[b.region.id];
   if (lore) setCallout(lore, b.isBoss ? 'phase' : 'good');
+  if (b.isBoss) {
+    setTimeout(() => {
+      if (!alive(b)) return;
+      showBossMood('taunt', BOSS_TAUNTS[b.region.id] || '来吧,小守护者,接受我的考验!');
+      if (battle3D && battle3D.active) battle3D.bossTaunt();
+    }, 450);
+  }
   const open = b.isBoss
     ? say(s, 'tutor', 'boss_intro', { kp: kpName(b.weakAll[0] || b.stage.kps[0]) }, t)
     : reviewEntry
@@ -108,6 +143,7 @@ function frame() {
         <canvas class="vfx-canvas" id="vfxCanvas" aria-hidden="true"></canvas>
         <div class="fx-layer" id="fx" aria-hidden="true"></div>
         <div class="callout" id="callout" aria-live="polite"></div>
+        <div class="boss-mood-bubble" id="bossMood" aria-live="polite"></div>
         <div class="phase-banner" id="phaseBanner" aria-live="polite"></div>
       </section>
 
@@ -704,6 +740,10 @@ async function onCorrect(given, t) {
   await playAttack(hit);
   if (!alive(b)) return;
   if (killed && battle3D && battle3D.active) battle3D.defeat();
+  if (killed && b.isBoss) showBossMood('defeated', '好厉害的小守护者……这关算你赢啦!');
+  else if (hit.weakHit) showBossMood('shock', '唔!你怎么看穿了我的弱点?!');
+  else if (hit.armored) showBossMood('shield', '哼!我的全力护甲挡住了一半威力!');
+  else if (b.combo >= 3 && b.isBoss) showBossMood('dizzy', '哎呀,连击太快了,我有点头晕!');
   renderFoe({ hit: !killed, defeated: killed });
   renderStatus();
   if (hit.weakHit && hit.armored) setCallout('弱点命中,但被 Boss 护甲减半', 'armor');
@@ -886,6 +926,8 @@ async function playPhaseBanner(phase, b) {
   const info = C.BOSS_PHASE_INFO[phase];
   const el = document.getElementById('phaseBanner');
   sfx('phase');
+  if (battle3D && battle3D.active) battle3D.bossPhaseChange(phase);
+  showBossMood(phase >= 3 ? 'rage' : 'taunt', phase >= 3 ? '哼!全力护甲开启,可别大意了!' : '有点本事!双弱点星阵,展开!');
   if (el) {
     el.className = `phase-banner show p${phase}`;
     el.innerHTML = `<span>PHASE ${phase}</span><b>${esc(info.name)}</b><small>${esc(info.hint)}</small>`;
@@ -1016,6 +1058,9 @@ async function playEnemyAttack(block) {
   const hero = document.getElementById('hero');
   if (block === 'hurt') sfx('enemy');
   if (battle3D && battle3D.active) battle3D.enemyAttack({ blocked: block !== 'hurt' });
+  if (b && b.isBoss) {
+    showBossMood(block === 'hurt' ? 'taunt' : 'shock', block === 'hurt' ? '接我这招!看你能不能稳住!' : '什么?!居然被护盾完全挡下了!');
+  }
   if (foeArt) {
     foeArt.classList.remove('lash');
     void foeArt.offsetWidth;

@@ -405,11 +405,12 @@ function buildHero3D({ classId = 'sword', gender = 'girl', skin = null, weapon =
   return root;
 }
 
-// ---------------- 5 大区域写实奇幻动物/怪兽 3D 活体模型 + Boss 皇冠与阶段星环 ----------------
+// ---------------- 5 大区域写实奇幻动物/怪兽 + 传说级 Boss 专属 3D 形态/法宝/阶段星阵 ----------------
 function buildMonster3D({ regionId = 'math', boss = false } = {}) {
   const root = new THREE.Group();
   const spinParts = [];
-  const scale = boss ? 1.24 : 1.02;
+  const orbitParts = [];
+  const scale = boss ? 1.28 : 1.02;
 
   const palettes = {
     math: { main: 0xd97706, glow: 0xfbbf24 },
@@ -434,8 +435,9 @@ function buildMonster3D({ regionId = 'math', boss = false } = {}) {
   mobPlane.position.set(0, 1.15, 0);
   root.add(mobPlane);
 
-  // 背后元素能量环(3D 立体旋转,区分普通怪与区域属性)
+  // 背后元素能量环
   const matGlow = new THREE.MeshStandardMaterial({ color: pal.glow, emissive: pal.glow, emissiveIntensity: 0.85, roughness: 0.25 });
+  const matMain = new THREE.MeshStandardMaterial({ color: pal.main, emissive: pal.main, emissiveIntensity: 0.65, metalness: 0.6, roughness: 0.25 });
   const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.026, 8, 36), matGlow);
   ring1.position.set(0, 1.15, -0.18);
   ring1.rotation.x = 0.35;
@@ -443,27 +445,90 @@ function buildMonster3D({ regionId = 'math', boss = false } = {}) {
   spinParts.push(ring1);
 
   if (boss) {
-    const ring2 = new THREE.Mesh(
-      new THREE.TorusGeometry(1.16, 0.022, 8, 36),
-      new THREE.MeshStandardMaterial({ color: pal.main, emissive: pal.main, emissiveIntensity: 0.65 }),
-    );
-    ring2.position.set(0, 1.15, -0.22);
-    ring2.rotation.y = 0.6;
-    root.add(ring2);
-    spinParts.push(ring2);
+    // 按 5 大区域打造截然不同的传说 Boss 专属 3D 法宝与气场
+    if (regionId === 'math') {
+      // 数塔城 Boss: 三连咬合 3D 旋转黄铜星盘齿轮 + 悬浮算力晶石
+      for (const [gx, gy, rad] of [[-0.82, 1.68, 0.42], [0.85, 1.52, 0.36], [0, 1.15, 1.18]]) {
+        const gear = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.045, 6, 12), matGlow);
+        gear.position.set(gx, gy, -0.24);
+        root.add(gear);
+        spinParts.push(gear);
+      }
+      for (let i = 0; i < 4; i++) {
+        const crys = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), matMain);
+        root.add(crys);
+        orbitParts.push({ obj: crys, rad: 1.25, y: 1.15, phase: (i * Math.PI) / 2, spd: 1.4 });
+      }
+    } else if (regionId === 'chn') {
+      // 墨香林 Boss: 旋绕翡翠水墨环 + 4 枚悬浮发光玉简书卷
+      const inkRing = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.035, 8, 36), matMain);
+      inkRing.position.set(0, 1.15, -0.22);
+      inkRing.rotation.y = 0.5;
+      root.add(inkRing);
+      spinParts.push(inkRing);
+      for (let i = 0; i < 4; i++) {
+        const scroll = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.42, 10), matGlow);
+        root.add(scroll);
+        orbitParts.push({ obj: scroll, rad: 1.18, y: 1.25, phase: (i * Math.PI) / 2, spd: 1.1 });
+      }
+    } else if (regionId === 'eng') {
+      // 彩虹港 Boss: 碧海风暴双涡旋 + 黄金航海罗盘尖晶
+      const vortex = new THREE.Mesh(new THREE.TorusGeometry(1.24, 0.04, 10, 40), matGlow);
+      vortex.position.set(0, 0.45, 0);
+      vortex.rotation.x = Math.PI / 2;
+      root.add(vortex);
+      spinParts.push(vortex);
+      for (let i = 0; i < 4; i++) {
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.38, 4), matMain);
+        root.add(spire);
+        orbitParts.push({ obj: spire, rad: 1.22, y: 1.2, phase: (i * Math.PI) / 2, spd: 1.7 });
+      }
+    } else if (regionId === 'poem') {
+      // 诗仙阁 Boss: 背后巨型发光满月轮 + 环绕弯月诗刃
+      const moonDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(1.12, 36),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.24, side: THREE.DoubleSide }),
+      );
+      moonDisc.position.set(0, 1.28, -0.28);
+      root.add(moonDisc);
+      const crescent = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.045, 8, 32, Math.PI * 1.3), matGlow);
+      crescent.position.set(0, 1.28, -0.22);
+      root.add(crescent);
+      spinParts.push(crescent);
+      for (let i = 0; i < 3; i++) {
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 12), matGlow);
+        root.add(orb);
+        orbitParts.push({ obj: orb, rad: 1.15, y: 1.3, phase: (i * Math.PI * 2) / 3, spd: 1.3 });
+      }
+    } else {
+      // 星光试炼塔终极 Boss: 双倾角银河星轨 + 六芒皇冠星晶
+      for (const [rx, ry] of [[1.1, 0.4], [-0.9, 0.6]]) {
+        const gal = new THREE.Mesh(new THREE.TorusGeometry(1.26, 0.032, 8, 40), matGlow);
+        gal.position.set(0, 1.18, -0.15);
+        gal.rotation.set(rx, ry, 0);
+        root.add(gal);
+        spinParts.push(gal);
+      }
+      for (let i = 0; i < 6; i++) {
+        const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), matGlow);
+        root.add(star);
+        orbitParts.push({ obj: star, rad: 1.28, y: 1.2, phase: (i * Math.PI) / 3, spd: 1.8 });
+      }
+    }
 
+    // 传说级 Boss 黄金王冠
     const crown = new THREE.Mesh(
-      new THREE.TorusGeometry(0.38, 0.055, 8, 6),
-      new THREE.MeshStandardMaterial({ color: 0xffd43b, emissive: 0xf59f00, emissiveIntensity: 0.75, metalness: 0.85, roughness: 0.2 }),
+      new THREE.TorusGeometry(0.4, 0.058, 8, 6),
+      new THREE.MeshStandardMaterial({ color: 0xffd43b, emissive: 0xf59f00, emissiveIntensity: 0.85, metalness: 0.88, roughness: 0.18 }),
     );
     crown.rotation.x = Math.PI / 2;
-    crown.position.set(0, 2.22, 0.05);
+    crown.position.set(0, 2.26, 0.06);
     root.add(crown);
     spinParts.push(crown);
   }
 
   root.scale.setScalar(scale);
-  root.userData = { core: mobPlane, spinParts, matBody, baseScale: scale };
+  root.userData = { core: mobPlane, spinParts, orbitParts, matBody, matGlow, matMain, baseScale: scale, boss: !!boss };
   return root;
 }
 
@@ -1009,7 +1074,7 @@ export function mountHome3D(canvas, { ownedIds = [], previewId = null } = {}) {
 // ================ 导出 3: 全屏 3D 实时拟真战斗舞台 ================
 export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId, boss } = {}) {
   const renderer = createRenderer(canvas);
-  if (!renderer) return { active: false, attack() {}, enemyAttack() {}, heal() {}, defeat() {}, flee() {}, setMonster() {}, destroy() {} };
+  if (!renderer) return { active: false, attack() {}, enemyAttack() {}, heal() {}, defeat() {}, flee() {}, bossPhaseChange() {}, bossTaunt() {}, setMonster() {}, destroy() {} };
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 60);
@@ -1056,7 +1121,11 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
   const sparks = createSparkPool(scene);
   let heroAnim = 0;
   let foeHitAnim = 0;
+  let foeHitWeak = false;
   let foeAtkAnim = 0;
+  let foeTauntAnim = 0;
+  let foePhaseAnim = 0;
+  let bossSpinMult = 1.0;
   let foeExitMode = '';
   let foeExitProg = 0;
   let camShake = 0;
@@ -1111,8 +1180,13 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
 
     if (foe) {
       for (const sp of foe.userData.spinParts || []) {
-        sp.rotation.z += dt * 1.4;
-        sp.rotation.x += dt * 0.5;
+        sp.rotation.z += dt * 1.4 * bossSpinMult;
+        sp.rotation.x += dt * 0.5 * bossSpinMult;
+      }
+      for (const op of foe.userData.orbitParts || []) {
+        const a = t * op.spd * bossSpinMult + op.phase;
+        op.obj.position.set(Math.cos(a) * op.rad, op.y + Math.sin(a * 2) * 0.16, Math.sin(a) * 0.42);
+        op.obj.rotation.y = a;
       }
       if (foeExitMode) {
         foeExitProg = Math.min(1, foeExitProg + dt * 2.2);
@@ -1127,16 +1201,31 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
           foe.scale.setScalar(Math.max(0.01, (foe.userData.baseScale || 1) * (0.3 + 0.7 * k)));
         }
       } else {
-        foe.position.y = Math.sin(t * 2.2) * 0.1;
-        if (foeHitAnim > 0) {
-          foeHitAnim = Math.max(0, foeHitAnim - dt * 2.5);
+        const baseS = foe.userData.baseScale || 1;
+        foe.position.y = Math.sin(t * 2.2 * bossSpinMult) * 0.1;
+        foe.rotation.z = 0;
+        foe.scale.setScalar(baseS);
+        if (foePhaseAnim > 0) {
+          foePhaseAnim = Math.max(0, foePhaseAnim - dt * 1.1);
+          const s = Math.sin(foePhaseAnim * Math.PI);
+          foe.position.y = 0.15 + s * 0.75;
+          foe.scale.setScalar(baseS * (1 + s * 0.18));
+        } else if (foeTauntAnim > 0) {
+          foeTauntAnim = Math.max(0, foeTauntAnim - dt * 1.8);
+          const s = Math.sin(foeTauntAnim * Math.PI);
+          foe.scale.setScalar(baseS * (1 + s * 0.14));
+          foe.position.y = s * 0.26;
+        } else if (foeHitAnim > 0) {
+          foeHitAnim = Math.max(0, foeHitAnim - dt * 2.3);
           const s = Math.sin(foeHitAnim * Math.PI);
-          foe.position.x = 2.35 + s * 0.55;
+          foe.position.x = 2.35 + s * (foeHitWeak ? 0.85 : 0.55);
+          foe.rotation.z = foeHitWeak ? -s * 0.28 : -s * 0.12;
           foe.userData.matBody.color.setRGB(1, 1 - s * 0.55, 1 - s * 0.55);
         } else if (foeAtkAnim > 0) {
-          foeAtkAnim = Math.max(0, foeAtkAnim - dt * 2.2);
+          foeAtkAnim = Math.max(0, foeAtkAnim - dt * 2.0);
           const s = Math.sin(foeAtkAnim * Math.PI);
-          foe.position.x = 2.35 - s * 2.2;
+          foe.position.x = 2.35 - s * 2.35;
+          foe.scale.setScalar(baseS * (1 + s * 0.12));
         } else {
           foe.position.x += (2.35 - foe.position.x) * Math.min(1, dt * 8);
           foe.userData.matBody.color.setRGB(1, 1, 1);
@@ -1176,12 +1265,29 @@ export function mountBattle3D(canvas, { classId, gender, skin, weapon, regionId,
     destroy,
     attack({ color, crit = false } = {}) {
       heroAnim = 1.0;
+      foeHitWeak = !!crit;
       setTimeout(() => {
         if (dead) return;
         foeHitAnim = 1.0;
         camShake = crit ? 1.0 : 0.55;
         sparks.burst(new THREE.Vector3(2.2, 1.15, 0.2), color || hero.userData.fxColor, crit ? 48 : 30);
       }, 170);
+    },
+    bossPhaseChange(phase = 2) {
+      foePhaseAnim = 1.0;
+      bossSpinMult = phase >= 3 ? 2.1 : 1.5;
+      camShake = 0.85;
+      const pCol = phase >= 3 ? '#ff4d4f' : '#ffd43b';
+      if (foe && foe.userData.matGlow) {
+        foe.userData.matGlow.color.set(pCol);
+        foe.userData.matGlow.emissive.set(pCol);
+      }
+      foeRing.material.color.set(pCol);
+      sparks.burst(new THREE.Vector3(2.35, 1.3, 0.2), pCol, 48);
+    },
+    bossTaunt() {
+      foeTauntAnim = 1.0;
+      sparks.burst(new THREE.Vector3(2.35, 1.4, 0.2), '#ffd43b', 20);
     },
     enemyAttack({ blocked = false } = {}) {
       foeAtkAnim = 1.0;

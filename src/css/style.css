@@ -3351,3 +3351,60 @@ body.band-low .passage-body { font-size: 18px; line-height: 1.95; }
     height: 120px;
   }
 }
+
+/* v2.8 Boss 实时动态表情与互动台词气泡 */
+.boss-mood-bubble {
+  position: absolute;
+  top: 112px;
+  right: 22px;
+  z-index: 14;
+  max-width: min(300px, 68vw);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 18px 18px 4px 18px;
+  background: rgba(14, 18, 42, 0.84);
+  border: 1.5px solid rgba(255, 212, 59, 0.55);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(12px);
+  color: #fff;
+  opacity: 0;
+  transform: translateY(-10px) scale(0.92);
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.boss-mood-bubble.show {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.boss-mood-bubble .bm-ico {
+  font-size: 26px;
+  line-height: 1;
+  flex: none;
+}
+.boss-mood-bubble .bm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.boss-mood-bubble .bm-body em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: #ffe066;
+}
+.boss-mood-bubble .bm-body b {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: rgba(255, 252, 242, 0.96);
+}
+.boss-mood-bubble.mood-rage { border-color: rgba(255, 77, 79, 0.85); box-shadow: 0 0 24px rgba(255, 77, 79, 0.4); }
+.boss-mood-bubble.mood-rage .bm-body em { color: #ff8787; }
+.boss-mood-bubble.mood-shock { border-color: rgba(56, 189, 248, 0.85); }
+.boss-mood-bubble.mood-shock .bm-body em { color: #7dd3fc; }
+.boss-mood-bubble.mood-defeated { border-color: rgba(74, 222, 128, 0.85); }
+.boss-mood-bubble.mood-defeated .bm-body em { color: #86efac; }
