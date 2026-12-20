@@ -17,12 +17,19 @@ function render() {
   const s = ctx.save;
   const t = now();
   const kps = new Set(courseOf(s).KNOWLEDGE_POINTS.map((k) => k.id));
-  const all = Object.values(s.wrongBook).filter((w) => kps.has(w.kp));
+  const everyWrong = Object.values(s.wrongBook);
+  const all = everyWrong.filter((w) => kps.has(w.kp));
+  const pastActive = everyWrong.filter((w) => !kps.has(w.kp) && !w.defeatedAt);
   const active = all.filter((w) => !w.defeatedAt);
   const dueN = active.filter((w) => E.isWrongDue(w, s, t)).length;
-  const defeated = all.length - active.length;
+  const defeated = everyWrong.filter((w) => !!w.defeatedAt).length;
   const f = ctx.wbFilter;
-  const list = active.filter((w) => f === 'all' || subjectOf(w.kp) === f).sort((a, b) => Number(E.isWrongDue(b, s, t)) - Number(E.isWrongDue(a, s, t)) || a.due - b.due);
+  const sourceList = f === 'past' ? pastActive : active;
+  const list = sourceList
+    .filter((w) => f === 'all' || f === 'past' || subjectOf(w.kp) === f)
+    .sort((a, b) => Number(E.isWrongDue(b, s, t)) - Number(E.isWrongDue(a, s, t)) || a.due - b.due);
+  const filterEntries = Object.entries(SUBJECTS);
+  if (pastActive.length) filterEntries.push(['past', `往期未击败 (${pastActive.length})`]);
   const steps = (w) =>
     E.REVIEW_DAYS.map((d, i) => `<li class="${i < w.step || (i === w.step && w.streak) ? 'done' : i === w.step ? 'cur' : ''}"><span></span>第${d}天</li>`).join('');
   const cards = list
@@ -52,7 +59,7 @@ function render() {
           <div class="kpi"><b>${active.length - dueN}</b><span>还在冷却</span></div>
           <div class="kpi ok"><b>${defeated}</b><span>已永久赶走</span></div>
         </div>
-        <div class="chips filter">${Object.entries(SUBJECTS).map(([k, v]) => `<button class="chip-btn ${f === k ? 'on' : ''}" data-act="filter" data-f="${k}" aria-pressed="${f === k}">${v}</button>`).join('')}</div>
+        <div class="chips filter">${filterEntries.map(([k, v]) => `<button class="chip-btn ${f === k ? 'on' : ''}" data-act="filter" data-f="${k}" aria-pressed="${f === k}">${v}</button>`).join('')}</div>
         ${cards || `<div class="empty">${icon('check', { size: 28 })}<b>${active.length ? '这个学科没有逃跑的怪' : '名册是空的'}</b><span class="muted">${active.length ? '换个学科看看' : '一只逃跑的怪都没有,继续保持!'}</span></div>`}
       </main>
     </div>`,

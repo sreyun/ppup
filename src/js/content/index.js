@@ -19,20 +19,22 @@ import { EXPAND_HIGH } from './expand_high.js';
 import { MATH_TOP_BY_COURSE } from './math_top.js';
 import { READING_EXT_BY_COURSE } from './reading_ext.js';
 import { MULTI_BY_COURSE } from './multi.js';
+import { ENRICH_KPS_BY_COURSE, ENRICH_QS_BY_COURSE } from './enrich_epx.js';
 
 const EXPAND_BY_COURSE = { ...EXPAND_LOW, ...EXPAND_MID, ...EXPAND_HIGH };
 const CN_GRADE = { 1: '一年级', 2: '二年级', 3: '三年级', 4: '四年级', 5: '五年级' };
 
-// 为每册自动构建第 5 大区域「星光试炼塔 · 综合拓展」(思维跃迁 + 综合探究 + 试炼 Boss)
+// 为每册自动构建第 5 大区域「星光试炼塔 · 综合拓展」(5 关:思维跃迁 → 双语探究 → 诗词飞花 → 跨科秘境 → 塔顶决战)
 function buildExtRegion(key, grade, kps) {
   const bySub = (sub) => kps.filter((k) => k.subject === sub).map((k) => k.id);
   const mathKps = bySub('math');
-  const chnKps = bySub('chn');
   const engKps = bySub('eng');
   const poemKps = bySub('poem');
-  const s1Kps = [`${key}.math.think`, `${key}.chn.extread`, ...mathKps.slice(0, 1)].filter(Boolean);
-  const s2Kps = [...engKps.slice(-2), ...poemKps.slice(-2), `${key}.chn.extread`].filter(Boolean);
-  const bossKps = [`${key}.math.think`, `${key}.chn.extread`, ...mathKps.slice(0, 1), ...engKps.slice(-1), ...poemKps.slice(-1)].filter(Boolean);
+  const s1Kps = [`${key}.math.think`, ...mathKps.slice(0, 2)].filter(Boolean);
+  const s2Kps = [`${key}.eng.dialog`, `${key}.eng.read`, `${key}.chn.extread`].filter(Boolean);
+  const s3Kps = [`${key}.poem.apprec`, `${key}.poem.famous`, ...poemKps.slice(0, 1)].filter(Boolean);
+  const s4Kps = [`${key}.math.think`, `${key}.chn.extread`, `${key}.eng.read`, `${key}.poem.apprec`].filter(Boolean);
+  const bossKps = [`${key}.math.think`, `${key}.chn.extread`, `${key}.eng.dialog`, `${key}.poem.famous`, ...mathKps.slice(0, 1)].filter(Boolean);
   const bossNames = {
     1: '星光启蒙守塔灵',
     2: '星轨迷宫机关师',
@@ -45,19 +47,22 @@ function buildExtRegion(key, grade, kps) {
     name: '星光试炼塔',
     subject: '综合拓展',
     color: '#7c3aed',
-    chapter: '数学拔尖、课外阅读与跨学科综合试炼',
+    chapter: '数学拔尖、双语阅读、飞花诗词与跨学科综合试炼',
     stages: [
       { id: `${key}-ext-1`, name: '思维跃迁', kps: s1Kps, monsters: ['星尘思考怪', '逻辑迷雾灵', '拓展守门兽'] },
-      { id: `${key}-ext-2`, name: '综合探究', kps: s2Kps, monsters: ['词海探索兽', '诗境幻影灵', '语境变色怪'] },
+      { id: `${key}-ext-2`, name: '双语探究', kps: s2Kps, monsters: ['词海探索兽', '语境变色怪', '双语领航灵'] },
+      { id: `${key}-ext-3`, name: '诗词飞花', kps: s3Kps, monsters: ['飞花韵脚灵', '水墨诗魂兽', '月下吟诗怪'] },
+      { id: `${key}-ext-4`, name: '跨科秘境', kps: s4Kps, monsters: ['全科机关兽', '星图守卫灵', '秘境试炼官'] },
       { id: `${key}-ext-boss`, name: '星光试炼 · 塔顶决战', kps: bossKps, boss: bossNames[grade] || '星光试炼之主' },
     ],
   };
 }
 
-// 在数塔城(数学)插入「数学思维拔尖」关,在墨香林(语文)插入「课外阅读拓展」关(均位于 Boss 关之前)
+// 在各学科区域插入深度拓展关卡(均位于 Boss 关之前):
+// 数塔城 +数学思维拔尖 | 墨香林 +课外阅读拓展 | 彩虹港 +情景对话湾/英语故事岛 | 诗仙阁 +诗画意象轩/名句飞花台
 function injectEnrichmentStages(key, regions) {
   return regions.map((r) => {
-    const stages = r.stages.slice();
+    const stages = r.stages.map((st) => ({ ...st, kps: st.kps ? st.kps.slice() : [] }));
     const bossIdx = stages.findIndex((st) => st.boss);
     const insertAt = bossIdx >= 0 ? bossIdx : stages.length;
     if (r.id === 'math') {
@@ -74,6 +79,44 @@ function injectEnrichmentStages(key, regions) {
         kps: [`${key}.chn.extread`],
         monsters: ['百科书卷精', '智谋故事灵', '博学猫头鹰'],
       });
+    } else if (r.id === 'eng') {
+      stages.splice(
+        insertAt,
+        0,
+        {
+          id: `${key}-eng-dialog`,
+          name: '情景对话湾',
+          kps: [`${key}.eng.dialog`],
+          monsters: ['礼貌鹦鹉灵', '口语海鸥怪', '对话灯塔兽'],
+        },
+        {
+          id: `${key}-eng-read`,
+          name: '英语故事岛',
+          kps: [`${key}.eng.read`],
+          monsters: ['绘本海豚灵', '故事帆船怪', '阅读航海兽'],
+        },
+      );
+      const boss = stages.find((st) => st.boss);
+      if (boss) boss.kps = [...new Set([...boss.kps, `${key}.eng.dialog`, `${key}.eng.read`])];
+    } else if (r.id === 'poem') {
+      stages.splice(
+        insertAt,
+        0,
+        {
+          id: `${key}-poem-apprec`,
+          name: '诗画意象轩',
+          kps: [`${key}.poem.apprec`],
+          monsters: ['画意水墨灵', '四季赏景兽', '诗心仙鹤灵'],
+        },
+        {
+          id: `${key}-poem-famous`,
+          name: '名句飞花台',
+          kps: [`${key}.poem.famous`],
+          monsters: ['飞花令使者', '韵律古琴灵', '名句守阁兽'],
+        },
+      );
+      const boss = stages.find((st) => st.boss);
+      if (boss) boss.kps = [...new Set([...boss.kps, `${key}.poem.apprec`, `${key}.poem.famous`])];
     }
     return { ...r, stages };
   });
@@ -84,6 +127,7 @@ function course(key, grade, term, mod) {
     ...(mod.KNOWLEDGE_POINTS || []),
     { id: `${key}.math.think`, subject: 'math', name: '数学思维拔尖' },
     { id: `${key}.chn.extread`, subject: 'chn', name: '课外拓展阅读' },
+    ...(ENRICH_KPS_BY_COURSE[key] || []),
   ];
   const questions = [
     ...(mod.QUESTIONS || []),
@@ -92,6 +136,7 @@ function course(key, grade, term, mod) {
     ...(MATH_TOP_BY_COURSE[key] || []),
     ...(READING_EXT_BY_COURSE[key] || []),
     ...(MULTI_BY_COURSE[key] || []),
+    ...(ENRICH_QS_BY_COURSE[key] || []),
   ];
   const regions = [...injectEnrichmentStages(key, mod.REGIONS || []), buildExtRegion(key, grade, kps)];
   return {

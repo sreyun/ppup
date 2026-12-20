@@ -670,6 +670,7 @@ export function reviewWrong(save, key, correct, now) {
   if (!w) return null;
   if (!correct) {
     w.streak = 0;
+    w.step = 0;
     w.due = now + REVIEW_DAYS[0] * DAY;
     return 'reset';
   }

@@ -101,10 +101,31 @@ function overview() {
 }
 
 function report() {
-  const rep = E.masteryReport(ctx.save);
+  const s = ctx.save;
+  const rep = E.masteryReport(s);
   const groups = {};
   for (const r of rep) (groups[r.subject] = groups[r.subject] || []).push(r);
-  return Object.entries(groups)
+  const summaryKpis = Object.entries(groups)
+    .map(([sub, list]) => {
+      const avg = Math.round(list.reduce((a, b) => a + b.score, 0) / Math.max(1, list.length));
+      return `<div class="kpi ${avg >= 80 ? 'ok' : avg < 40 ? 'hot' : ''}"><b>${avg}%</b><span>${SUBJECT_NAME[sub] || sub}均分</span></div>`;
+    })
+    .join('');
+  const wrongs = Object.values(s.wrongBook || {})
+    .filter((w) => !w.defeatedAt)
+    .sort((a, b) => (b.times || 1) - (a.times || 1) || (a.due || 0) - (b.due || 0))
+    .slice(0, 8);
+  const wrongDiag = `<section class="panel"><div class="panel-head"><h3>近期错题与错因诊断</h3><span class="muted small">共 ${Object.values(s.wrongBook || {}).filter((w) => !w.defeatedAt).length} 道待巩固</span></div>
+    ${
+      wrongs.length
+        ? `<ul class="mastery-list">${wrongs
+            .map(
+              (w) => `<li><div class="m-row"><span><b>${esc(kpName(w.kp))}</b> · ${esc(String(w.stem || '').slice(0, 48))}</span><span class="tag hot">错 ${w.times || 1} 次</span></div>${w.cause ? `<div class="small muted">可能错因: ${esc(w.cause)}</div>` : ''}</li>`,
+            )
+            .join('')}</ul>`
+        : '<p class="muted small">目前没有待巩固错题,孩子掌握得很扎实!</p>'
+    }</section>`;
+  const subjectPanels = Object.entries(groups)
     .map(
       ([sub, list]) => `<section class="panel"><div class="panel-head"><h3>${SUBJECT_NAME[sub] || sub}</h3><span class="muted small">0-39 生疏 · 40-79 练习中 · 80 以上已掌握</span></div>
       <ul class="mastery-list">${list
@@ -112,6 +133,7 @@ function report() {
         .join('')}</ul></section>`,
     )
     .join('');
+  return `<div class="kpis">${summaryKpis}</div>${wrongDiag}${subjectPanels}`;
 }
 
 function timeTab() {
